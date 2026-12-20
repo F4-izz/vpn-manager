@@ -76,16 +76,24 @@ check_dns(){
 
 install_packages(){
   export DEBIAN_FRONTEND=noninteractive
+  local caddy_source="/etc/apt/sources.list.d/caddy-stable.list"
+  local caddy_source_disabled="${caddy_source}.bootstrap-disabled"
+  # A stale Caddy source can make the initial dependency update fail before
+  # this script has a chance to install the matching signing key.
+  if [[ -f "$caddy_source" ]]; then
+    mv "$caddy_source" "$caddy_source_disabled"
+  fi
   apt-get update
   apt-get install -y ca-certificates curl gnupg debian-keyring debian-archive-keyring \
     apt-transport-https jq openssl uuid-runtime cron openssh-server tar haproxy iproute2 python3
-  # The official Cloudsmith source definition references /usr/share/keyrings.
+  # Install the signing key before enabling the official Cloudsmith source.
   install -d -m 0755 /usr/share/keyrings
   curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key |
     gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   chmod 0644 /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
-    -o /etc/apt/sources.list.d/caddy-stable.list
+    -o "$caddy_source"
+  rm -f "$caddy_source_disabled"
   apt-get update
   apt-get install -y caddy
 
