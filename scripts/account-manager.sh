@@ -167,8 +167,13 @@ delete_account(){
   [[ -n "$record" ]] || die "Account not found."
   proto="$(jq -r '.protocol' <<<"$record")"
   if [[ "$proto" == ssh ]]; then
-    userdel "$user" 2>/dev/null || true
+    old_db="$(mktemp)"; cp -a "$DB" "$old_db"
     jq --arg u "$user" '.accounts |= map(select(.username!=$u))' "$DB" | write_db
+    if ! userdel "$user"; then
+      cp -a "$old_db" "$DB"; rm -f "$old_db"
+      die "Could not remove Linux SSH account; database entry was restored."
+    fi
+    rm -f "$old_db"
   elif [[ "$proto" == vmess || "$proto" == vless || "$proto" == trojan ]]; then
     old_db="$(mktemp)"; cp -a "$DB" "$old_db"
     jq --arg u "$user" '.accounts |= map(select(.username!=$u))' "$DB" | write_db
@@ -191,8 +196,14 @@ renew_account(){
   [[ -n "$record" ]] || die "Account not found."
   proto="$(jq -r '.protocol' <<<"$record")"
   exp="$(expiry_from_days "$days")"
-  if [[ "$proto" == ssh ]]; then chage -E "$(date -u -d "$exp" '+%Y-%m-%d')" "$user"; fi
+  local old_db
+  old_db="$(mktemp)"; cp -a "$DB" "$old_db"
   jq --arg u "$user" --arg exp "$exp" '(.accounts[] | select(.username==$u) | .expires_at)=$exp' "$DB" | write_db
+  if [[ "$proto" == ssh ]] && ! chage -E "$(date -u -d "$exp" '+%Y-%m-%d')" "$user"; then
+    cp -a "$old_db" "$DB"; rm -f "$old_db"
+    die "Could not update Linux SSH expiry; database change was rolled back."
+  fi
+  rm -f "$old_db"
   log "Renewed $user until $exp UTC (counted from now)."
 }
 
