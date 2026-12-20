@@ -274,7 +274,7 @@ restore_backup(){
   stage="$(mktemp -d "$BASE/backup/restore-stage.XXXXXX")"
   root="$stage/root"
   install -d -m 0700 "$root"
-  if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$file" -out "$tmp"; then rm -rf "$tmp" "$stage"; die "Decryption failed; wrong passphrase or damaged archive."; fi
+  if ! python3 /usr/local/lib/vpn-manager/backup_crypto.py decrypt "$file" "$tmp"; then rm -rf "$tmp" "$stage"; die "Backup authentication/decryption failed; wrong passphrase or modified file."; fi
   if ! python3 /usr/local/lib/vpn-manager/validate_backup.py "$tmp"; then rm -rf "$tmp" "$stage"; die "Backup archive failed security validation."; fi
   if ! tar --no-same-owner --no-same-permissions -xzf "$tmp" -C "$root"; then rm -rf "$tmp" "$stage"; die "Could not safely extract backup archive."; fi
   rm -f "$tmp"
