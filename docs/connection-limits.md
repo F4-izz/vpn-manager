@@ -60,4 +60,4 @@ Tautan konfigurasi pelanggan akan berubah karena jalur WebSocket menjadi unik pe
 
 ## Status
 
-Rancangan arsitektur. Implementasi dan pengujian integrasi belum selesai.
+Implementasi awal tersedia pada branch pengembangan. Pemeriksaan sintaks Bash dan uji renderer offline sedang diperbaiki/divalidasi; pengujian integrasi runtime pada VPS Debian 12 staging belum dilakukan. Fitur belum siap produksi.
