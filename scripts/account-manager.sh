@@ -37,11 +37,18 @@ account_exists(){ jq -e --arg u "$1" '.accounts[]? | select(.username==$u)' "$DB
 
 write_db(){
   local tmp
-  tmp="$(mktemp "$BASE/config/accounts.XXXXXX")"
-  cat > "$tmp"
-  jq -e '.accounts | type=="array"' "$tmp" >/dev/null || { rm -f "$tmp"; die "Invalid account database."; }
-  chmod 600 "$tmp"
-  mv "$tmp" "$DB"
+  tmp="$(mktemp "$BASE/config/accounts.XXXXXX")" || return 1
+  cat > "$tmp" || { rm -f "$tmp"; return 1; }
+  if ! jq -e '.accounts | type=="array"' "$tmp" >/dev/null; then
+    rm -f "$tmp"
+    echo "ERROR: Invalid account database." >&2
+    return 1
+  fi
+  if ! chmod 600 "$tmp" || ! mv -f "$tmp" "$DB"; then
+    rm -f "$tmp"
+    echo "ERROR: Could not atomically replace account database." >&2
+    return 1
+  fi
 }
 
 xray_apply_stdin(){
