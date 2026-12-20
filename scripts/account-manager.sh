@@ -12,12 +12,14 @@ SSH_GROUP="vpnusers"
 SSH_DROPIN="/etc/ssh/sshd_config.d/90-vpn-manager.conf"
 SELF="/usr/local/sbin/vpn-manager"
 LOCK="/run/lock/vpn-manager.lock"
+VM_LIMITS_LIB="/usr/local/lib/vpn-manager/connection-limits.sh"
+[[ -r "$VM_LIMITS_LIB" ]] && source "$VM_LIMITS_LIB"
 
 log(){ printf '[%s] %s\n' "$(date -Is)" "$*"; }
 die(){ echo "ERROR: $*" >&2; exit 1; }
 need_root(){ [[ $EUID -eq 0 ]] || die "Run with sudo: sudo vpn-manager"; }
 deps(){
-  for c in jq openssl date flock tar; do command -v "$c" >/dev/null || die "Missing dependency: $c"; done
+  for c in jq openssl date flock tar haproxy; do command -v "$c" >/dev/null || die "Missing dependency: $c"; done
   [[ -n "$BIN" && -f "$XRAY_CONFIG" && -f "$DB" && -f "$DOMAIN_FILE" ]] || die "VPN Manager bootstrap is incomplete. Run install/bootstrap-debian12.sh first."
 }
 with_lock(){ exec 9>"$LOCK"; flock -n 9 || die "Another VPN Manager operation is running."; }
@@ -145,43 +147,59 @@ remove_xray(){
 }
 
 create_xray(){
-  local proto="$1" user="$2" days="$3" exp secret
-  valid_name "$user"; valid_days "$days"
+  local proto="$1" user="$2" days="$3" limit="$4" exp secret xport pport path old_db rendered
+  valid_name "$user"; valid_days "$days"; vm_validate_limit "$limit"
   account_exists "$user" && die "Username already exists in VPN Manager."
   exp="$(expiry_from_days "$days")"
-  case "$proto" in vmess|vless) secret="$(cat /proc/sys/kernel/random/uuid)";; trojan) secret="$(openssl rand -hex 24)";; esac
-  add_xray "$proto" "$user" "$secret"
-  if ! jq --arg p "$proto" --arg u "$user" --arg s "$secret" --arg exp "$exp" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    '.accounts += [{protocol:$p,username:$u,credential:$s,expires_at:$exp,created_at:$now}]' "$DB" | write_db; then
-    remove_xray "$proto" "$user" || true
-    die "Could not save account database; Xray client rollback attempted."
+  case "$proto" in vmess|vless) secret="$(cat /proc/sys/kernel/random/uuid)";; trojan) secret="$(openssl rand -hex 24)";; *) die "Unsupported protocol.";; esac
+  xport="$(vm_allocate_port "$DB" xray_port "$VM_XRAY_PORT_MIN" "$VM_XRAY_PORT_MAX")"
+  pport="$(vm_allocate_port "$DB" proxy_port "$VM_PROXY_PORT_MIN" "$VM_PROXY_PORT_MAX")"
+  path="$(vm_new_path)"
+  old_db="$(mktemp)"; cp -a "$DB" "$old_db"
+  jq --arg p "$proto" --arg u "$user" --arg s "$secret" --arg exp "$exp" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --arg path "$path" --argjson xp "$xport" --argjson pp "$pport" --argjson lim "$limit" \
+    '.accounts += [{protocol:$p,username:$u,credential:$s,expires_at:$exp,created_at:$now,ws_path:$path,xray_port:$xp,proxy_port:$pp,connection_limit:$lim}]' "$DB" | write_db
+  rendered="$(vm_render_configs)"
+  if ! vm_validate_configs "$rendered" || ! vm_apply_rendered_configs "$rendered"; then
+    cp -a "$old_db" "$DB"; rm -rf "$rendered" "$old_db"
+    die "Account provisioning failed; account database restored. Check service logs."
   fi
+  rm -rf "$rendered" "$old_db"
   echo "$proto account created."
   echo "Domain: $DOMAIN | Port: 443 | TLS: Caddy/Let's Encrypt"
-  echo "Username: $user | Expires (UTC): $exp"
+  echo "Username: $user | Connection limit: $limit | Expires (UTC): $exp"
   make_link "$proto" "$user" "$secret"
 }
 
 list_accounts(){
-  printf '%-9s %-20s %-22s %s\n' PROTOCOL USERNAME EXPIRES STATUS
+  printf '%-9s %-20s %-8s %-22s %s\n' PROTOCOL USERNAME LIMIT EXPIRES STATUS
   while IFS=$'\t' read -r proto user exp; do
     [[ -n "$user" ]] || continue
     if [[ "$(date -u -d "$exp" +%s)" -le "$(date -u +%s)" ]]; then status=EXPIRED; else status=ACTIVE; fi
-    printf '%-9s %-20s %-22s %s\n' "$proto" "$user" "$exp" "$status"
+    limit="$(jq -r --arg u "$user" '.accounts[] | select(.username==$u) | (.connection_limit // "-")' "$DB")"; printf '%-9s %-20s %-8s %-22s %s\n' "$proto" "$user" "$limit" "$exp" "$status"
   done < <(jq -r '.accounts[]? | [.protocol,.username,.expires_at] | @tsv' "$DB")
 }
 
 delete_account(){
-  local user="$1" record proto
+  local user="$1" record proto old_db rendered
   record="$(jq -c --arg u "$user" '.accounts[]? | select(.username==$u)' "$DB" | head -n1)"
   [[ -n "$record" ]] || die "Account not found."
   proto="$(jq -r '.protocol' <<<"$record")"
-  case "$proto" in
-    ssh) userdel "$user" 2>/dev/null || true ;;
-    vmess|vless|trojan) remove_xray "$proto" "$user" ;;
-    *) die "Unknown protocol in database." ;;
-  esac
-  jq --arg u "$user" '.accounts |= map(select(.username!=$u))' "$DB" | write_db
+  if [[ "$proto" == ssh ]]; then
+    userdel "$user" 2>/dev/null || true
+    jq --arg u "$user" '.accounts |= map(select(.username!=$u))' "$DB" | write_db
+  elif [[ "$proto" == vmess || "$proto" == vless || "$proto" == trojan ]]; then
+    old_db="$(mktemp)"; cp -a "$DB" "$old_db"
+    jq --arg u "$user" '.accounts |= map(select(.username!=$u))' "$DB" | write_db
+    rendered="$(vm_render_configs)"
+    if ! vm_validate_configs "$rendered" || ! vm_apply_rendered_configs "$rendered"; then
+      cp -a "$old_db" "$DB"; rm -rf "$rendered" "$old_db"
+      die "Delete failed; database restored. Check service logs."
+    fi
+    rm -rf "$rendered" "$old_db"
+  else
+    die "Unknown protocol in database."
+  fi
   log "Deleted $proto account $user."
 }
 
@@ -218,7 +236,7 @@ backup_config(){
   install -d -m 0700 "$BASE/backup"
   tmp="$(mktemp "$BASE/backup/archive.XXXXXX.tar.gz")"
   dest="$BASE/backup/vpn-manager-$stamp.tar.gz.enc"
-  local -a paths=(opt/vpn-manager/config/accounts.json usr/local/etc/xray/config.json etc/caddy/Caddyfile)
+  local -a paths=(opt/vpn-manager/config/accounts.json usr/local/etc/xray/config.json etc/caddy/Caddyfile etc/caddy/vpn-manager-routes.caddy etc/haproxy/haproxy.cfg)
   [[ -f /etc/ssh/sshd_config.d/90-vpn-manager.conf ]] && paths+=(etc/ssh/sshd_config.d/90-vpn-manager.conf)
   tar -czf "$tmp" -C / "${paths[@]}" 2>/dev/null ||
     { rm -f "$tmp"; die "Backup failed; required files may be missing."; }
@@ -246,7 +264,7 @@ restore_backup(){
   rm -f "$tmp"
   "$BIN" run -test -config "$XRAY_CONFIG" >/dev/null
   sshd -t
-  systemctl restart xray caddy
+  systemctl restart xray haproxy caddy
   systemctl reload ssh
   echo "Restore completed. Linux SSH accounts are not recreated automatically on another VPS."
 }
@@ -283,7 +301,7 @@ menu(){
     case "$choice" in
       1) read -r -p "Username: " u; read -r -p "Days: " d; create_ssh "$u" "$d" ;;
       2|3|4) case "$choice" in 2) p=vmess;; 3) p=vless;; 4) p=trojan;; esac
-        read -r -p "Username: " u; read -r -p "Days: " d; create_xray "$p" "$u" "$d" ;;
+        read -r -p "Username: " u; read -r -p "Days: " d; read -r -p "Concurrent connection limit (1-9999): " lim; create_xray "$p" "$u" "$d" "$lim" ;;
       5) list_accounts ;;
       6) read -r -p "Username: " u; delete_account "$u" ;;
       7) read -r -p "Username: " u; read -r -p "Additional days from now: " d; renew_account "$u" "$d" ;;
