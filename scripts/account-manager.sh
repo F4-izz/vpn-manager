@@ -147,9 +147,12 @@ create_xray(){
   pport="$(vm_allocate_port "$DB" proxy_port "$VM_PROXY_PORT_MIN" "$VM_PROXY_PORT_MAX")"
   path="$(vm_new_path)"
   old_db="$(mktemp)"; cp -a "$DB" "$old_db"
-  jq --arg p "$proto" --arg u "$user" --arg s "$secret" --arg exp "$exp" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  if ! jq --arg p "$proto" --arg u "$user" --arg s "$secret" --arg exp "$exp" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     --arg path "$path" --argjson xp "$xport" --argjson pp "$pport" --argjson lim "$limit" \
-    '.accounts += [{protocol:$p,username:$u,credential:$s,expires_at:$exp,created_at:$now,ws_path:$path,xray_port:$xp,proxy_port:$pp,connection_limit:$lim}]' "$DB" | write_db
+    '.accounts += [{protocol:$p,username:$u,credential:$s,expires_at:$exp,created_at:$now,ws_path:$path,xray_port:$xp,proxy_port:$pp,connection_limit:$lim}]' "$DB" | write_db; then
+    rm -f "$old_db"
+    die "Could not update account database; no account was provisioned."
+  fi
   if ! rendered="$(vm_render_configs)"; then cp -a "$old_db" "$DB"; rm -f "$old_db"; die "Could not render account configuration; database restored."; fi
   if ! vm_validate_configs "$rendered" || ! vm_apply_rendered_configs "$rendered"; then
     cp -a "$old_db" "$DB"; rm -rf "$rendered" "$old_db"
@@ -178,7 +181,10 @@ delete_account(){
   proto="$(jq -r '.protocol' <<<"$record")"
   if [[ "$proto" == ssh ]]; then
     old_db="$(mktemp)"; cp -a "$DB" "$old_db"
-    jq --arg u "$user" '.accounts |= map(select(.username!=$u))' "$DB" | write_db
+    if ! jq --arg u "$user" '.accounts |= map(select(.username!=$u))' "$DB" | write_db; then
+      rm -f "$old_db"
+      die "Could not update account database; Linux SSH account was not removed."
+    fi
     if ! userdel "$user"; then
       cp -a "$old_db" "$DB"; rm -f "$old_db"
       die "Could not remove Linux SSH account; database entry was restored."
@@ -186,7 +192,10 @@ delete_account(){
     rm -f "$old_db"
   elif [[ "$proto" == vmess || "$proto" == vless || "$proto" == trojan ]]; then
     old_db="$(mktemp)"; cp -a "$DB" "$old_db"
-    jq --arg u "$user" '.accounts |= map(select(.username!=$u))' "$DB" | write_db
+    if ! jq --arg u "$user" '.accounts |= map(select(.username!=$u))' "$DB" | write_db; then
+      rm -f "$old_db"
+      die "Could not update account database; Xray configuration was not changed."
+    fi
     if ! rendered="$(vm_render_configs)"; then cp -a "$old_db" "$DB"; rm -f "$old_db"; die "Could not render account configuration; database restored."; fi
     if ! vm_validate_configs "$rendered" || ! vm_apply_rendered_configs "$rendered"; then
       cp -a "$old_db" "$DB"; rm -rf "$rendered" "$old_db"
@@ -208,7 +217,10 @@ renew_account(){
   exp="$(expiry_from_days "$days")"
   local old_db
   old_db="$(mktemp)"; cp -a "$DB" "$old_db"
-  jq --arg u "$user" --arg exp "$exp" '(.accounts[] | select(.username==$u) | .expires_at)=$exp' "$DB" | write_db
+  if ! jq --arg u "$user" --arg exp "$exp" '(.accounts[] | select(.username==$u) | .expires_at)=$exp' "$DB" | write_db; then
+    rm -f "$old_db"
+    die "Could not update account database; expiry was not changed."
+  fi
   if [[ "$proto" == ssh ]] && ! chage -E "$(date -u -d "$exp" '+%Y-%m-%d')" "$user"; then
     cp -a "$old_db" "$DB"; rm -f "$old_db"
     die "Could not update Linux SSH expiry; database change was rolled back."
@@ -225,7 +237,10 @@ set_connection_limit(){
   proto="$(jq -r '.protocol' <<<"$record")"
   [[ "$proto" == vmess || "$proto" == vless || "$proto" == trojan ]] || die "Connection limits apply only to Xray accounts."
   old_db="$(mktemp)"; cp -a "$DB" "$old_db"
-  jq --arg u "$user" --argjson lim "$limit" '(.accounts[] | select(.username==$u) | .connection_limit)=$lim' "$DB" | write_db
+  if ! jq --arg u "$user" --argjson lim "$limit" '(.accounts[] | select(.username==$u) | .connection_limit)=$lim' "$DB" | write_db; then
+    rm -f "$old_db"
+    die "Could not update account database; connection limit was not changed."
+  fi
   if ! rendered="$(vm_render_configs)"; then cp -a "$old_db" "$DB"; rm -f "$old_db"; die "Could not render account configuration; database restored."; fi
   if ! vm_validate_configs "$rendered" || ! vm_apply_rendered_configs "$rendered"; then
     cp -a "$old_db" "$DB"; rm -rf "$rendered" "$old_db"
