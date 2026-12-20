@@ -15,6 +15,7 @@ SALT_LEN = 16
 TAG_LEN = 32
 ITERATIONS = 200_000
 MAX_INPUT = 64 * 1024 * 1024
+MAX_ENCRYPTED = MAX_INPUT + 1024
 
 
 def _run_openssl(mode, source, destination, password, salt):
@@ -67,7 +68,10 @@ def encrypt_file(source, destination, password):
 
 
 def decrypt_file(source, destination, password):
-    blob = Path(source).read_bytes()
+    source_path = Path(source)
+    if source_path.stat().st_size > MAX_ENCRYPTED:
+        raise ValueError("encrypted backup is too large")
+    blob = source_path.read_bytes()
     if len(blob) < len(MAGIC) + SALT_LEN + 16 + TAG_LEN:
         raise ValueError("backup file is truncated")
     if blob[:len(MAGIC)] != MAGIC:
