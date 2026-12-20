@@ -258,7 +258,7 @@ backup_config(){
   install -d -m 0700 "$BASE/backup"
   tmp="$(mktemp "$BASE/backup/archive.XXXXXX.tar.gz")"
   dest="$BASE/backup/vpn-manager-$stamp.tar.gz.enc"
-  local -a paths=(opt/vpn-manager/config/accounts.json usr/local/etc/xray/config.json etc/caddy/Caddyfile etc/caddy/vpn-manager-routes.caddy etc/haproxy/haproxy.cfg)
+  local -a paths=(opt/vpn-manager/config/accounts.json opt/vpn-manager/config/domain usr/local/etc/xray/config.json etc/caddy/Caddyfile etc/caddy/vpn-manager-routes.caddy etc/haproxy/haproxy.cfg)
   [[ -f /etc/ssh/sshd_config.d/90-vpn-manager.conf ]] && paths+=(etc/ssh/sshd_config.d/90-vpn-manager.conf)
   tar -czf "$tmp" -C / "${paths[@]}" 2>/dev/null ||
     { rm -f "$tmp"; die "Backup failed; required files may be missing."; }
