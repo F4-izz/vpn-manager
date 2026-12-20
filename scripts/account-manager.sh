@@ -22,6 +22,7 @@ deps(){
   for c in jq openssl date flock tar haproxy caddy ss sha256sum python3; do command -v "$c" >/dev/null || die "Missing dependency: $c"; done
   [[ -r "$VM_LIMITS_LIB" ]] || die "Connection-limit library is missing. Re-run the updated bootstrap."
   [[ -x /usr/local/lib/vpn-manager/validate-backup.py ]] || die "Backup validator is missing. Re-run the updated bootstrap."
+  [[ -r /usr/local/lib/vpn-manager/validate-accounts.jq ]] || die "Account database validator is missing. Re-run the updated bootstrap."
   [[ -n "$BIN" && -f "$XRAY_CONFIG" && -f "$DB" && -f "$DOMAIN_FILE" ]] || die "VPN Manager bootstrap is incomplete. Run install/bootstrap-debian12.sh first."
 }
 with_lock(){ exec 9>"$LOCK"; flock -n 9 || die "Another VPN Manager operation is running."; }
