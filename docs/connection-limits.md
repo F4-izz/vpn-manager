@@ -10,50 +10,53 @@ Alur trafik:
 
 ```text
 Client
-  |
   | HTTPS / WebSocket :443
   v
-Caddy
-  |
-  | HTTP / WebSocket localhost
+Caddy (TLS termination, route berdasarkan token path)
+  | HTTP / WebSocket ke listener lokal khusus akun
   v
-HAProxy
-  |
-  | backend khusus akun, maxconn = batas akun
+HAProxy (mode TCP, maxconn per listener)
+  | TCP stream
   v
 Xray inbound khusus akun (loopback)
 ```
 
+Pemisahan listener per akun dipilih agar batas HAProxy diterapkan pada koneksi TCP yang bertahan selama sesi WebSocket, bukan hanya menghitung permintaan HTTP biasa.
+
 Setiap akun Xray akan memiliki:
 - token jalur WebSocket acak yang tidak mengandung username atau credential;
 - inbound Xray sendiri pada port loopback yang dialokasikan oleh pengelola akun;
-- backend HAProxy sendiri yang meneruskan hanya ke inbound tersebut;
+- listener HAProxy TCP lokal khusus akun, dengan server Xray dan `maxconn` sesuai batas akun;
+- route Caddy yang hanya meneruskan token path akun tersebut ke listener HAProxy;
 - nilai `connection_limit` berupa bilangan bulat positif di database akun.
 
-HAProxy menggunakan `server maxconn` pada backend khusus akun. Koneksi WebSocket yang sudah di-upgrade harus tetap menempati slot backend selama tunnel masih hidup. Koneksi tambahan akan diantrekan; setelah `timeout queue` habis, HAProxy mengembalikan HTTP 503. Perilaku ini wajib diuji dengan koneksi WebSocket nyata pada versi HAProxy Debian 12 sebelum fitur dinyatakan siap produksi.
+Caddy menangani TLS dan WebSocket upgrade. HAProxy pada listener akun bekerja dalam `mode tcp`, meneruskan stream tanpa mengubah HTTP/WebSocket. `server maxconn` membatasi koneksi simultan ke inbound Xray akun itu. Koneksi tambahan dapat menunggu dalam antrean; `timeout queue` menentukan batas tunggu, setelah itu koneksi gagal. Ini bukan jumlah perangkat fisik: satu perangkat dapat membuka beberapa koneksi.
 
 ## Pengelolaan
 
 - Batas ditentukan ketika akun dibuat dan dapat diubah kemudian melalui menu administrator.
-- Mengubah batas satu akun hanya membangun ulang konfigurasi proxy; tidak mengubah batas akun lain.
-- Penghapusan akun harus menghapus route HAProxy dan inbound Xray terkait.
-- Perubahan konfigurasi harus divalidasi dengan `xray run -test` dan `haproxy -c` sebelum layanan dimuat ulang.
-- File konfigurasi sementara dibuat dengan permission ketat, lalu dipasang secara atomik setelah validasi.
+- Mengubah batas satu akun hanya membangun ulang konfigurasi terkait; tidak mengubah batas akun lain.
+- Penghapusan akun harus menghapus route Caddy, listener/backend HAProxy, dan inbound Xray terkait.
+- Perubahan konfigurasi harus divalidasi dengan `xray run -test`, `haproxy -c`, dan `caddy validate` sebelum layanan dimuat ulang.
+- Gunakan file konfigurasi sementara dengan permission ketat. Pasang konfigurasi baru secara atomik setelah validasi; simpan salinan konfigurasi lama untuk rollback.
 - Kredensial dan token jalur tidak boleh dicatat ke log atau dimasukkan ke repository.
+- Alokasi port harus memeriksa konflik dan dibatasi pada loopback; jangan membuka listener HAProxy atau inbound Xray ke jaringan publik.
 
 ## Migrasi dan kompatibilitas
 
-Akun yang sudah ada pada konfigurasi inbound bersama memerlukan migrasi terencana: cocokkan credential dengan record database, alokasikan token dan port internal, lalu buat inbound khusus. Jangan menghapus inbound lama sebelum konfigurasi baru lolos validasi dan layanan berjalan.
+Akun yang sudah ada pada konfigurasi inbound bersama memerlukan migrasi terencana: cocokkan credential dengan record database, alokasikan token, port listener HAProxy, dan port inbound Xray, lalu buat konfigurasi khusus akun. Jangan menghapus inbound lama sebelum konfigurasi baru lolos validasi dan layanan berjalan.
 
-Tautan konfigurasi pelanggan akan berubah karena jalur WebSocket menjadi unik per akun. Link lama tidak boleh dianggap tetap berfungsi setelah migrasi.
+Tautan konfigurasi pelanggan akan berubah karena jalur WebSocket menjadi unik per akun. Link lama tidak boleh dianggap tetap berfungsi setelah migrasi. Migrasi harus menyediakan backup dan rollback.
 
-## Batasan yang diketahui
+## Batasan dan pengujian wajib
 
-- Ini membatasi koneksi backend aktif per akun Xray, bukan jumlah perangkat fisik. Satu perangkat dapat membuka lebih dari satu koneksi.
-- Koneksi tambahan menunggu dalam antrean hingga timeout lalu menerima 503; bukan selalu ditolak seketika.
-- Reload HAProxy dan Xray serta dampaknya terhadap sesi aktif harus diuji.
+- Ini membatasi koneksi TCP WebSocket aktif per akun pada proxy, bukan jumlah perangkat fisik atau jumlah sesi login unik.
+- Koneksi tambahan dapat menunggu dalam antrean hingga timeout; perilaku klien terhadap kegagalan koneksi perlu diuji.
+- Reload HAProxy, Caddy, dan Xray serta dampaknya terhadap sesi aktif harus diuji.
 - Batas sesi SSH adalah fitur terpisah dan tidak tercakup dalam rancangan ini.
-- Fitur belum boleh diiklankan atau digunakan untuk pelanggan sebelum uji integrasi WebSocket, uji batas (N dan N+1), uji putus-sambung, dan uji migrasi berhasil.
+- Uji integrasi harus membuktikan bahwa N koneksi WebSocket akun A berhasil, koneksi N+1 akun A tertahan/gagal sesuai kebijakan, sementara akun B tetap dapat terhubung sesuai batasnya.
+- Uji juga koneksi putus, reconnect, perubahan limit ketika ada sesi aktif, restart layanan, expiry, delete, backup/restore, dan migrasi akun lama.
+- Fitur belum boleh diiklankan atau digunakan untuk pelanggan sebelum seluruh pengujian di atas berhasil pada VPS staging.
 
 ## Status
 
