@@ -9,6 +9,7 @@ XRAY_CONFIG="/usr/local/etc/xray/config.json"
 CADDYFILE="/etc/caddy/Caddyfile"
 DOMAIN="${VPN_DOMAIN:-}"
 XRAY_INSTALL_COMMIT="9d3ad49a3294d4c1d042f1fb6a16360b4d1befd1"
+XRAY_CORE_VERSION="v26.11.9"
 
 log(){ printf '[%s] %s\n' "$(date -Is)" "$*"; }
 die(){ echo "ERROR: $*" >&2; exit 1; }
@@ -77,7 +78,7 @@ install_packages(){
       rm -f "$installer"
       die "Could not download the pinned Xray installer."
     fi
-    if ! bash "$installer" install; then
+    if ! bash "$installer" install --version "$XRAY_CORE_VERSION"; then
       rm -f "$installer"
       die "Pinned Xray installer failed."
     fi
