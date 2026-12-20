@@ -16,7 +16,7 @@ Jika ada AAAA record, pastikan IPv6 benar-benar aktif pada VPS dan firewall. Hap
 
 ## 2. Firewall
 
-Izinkan TCP 22, 80, dan 443. Jangan membuka TCP 10001, 10002, atau 10003 ke publik. Jika menggunakan UFW:
+Izinkan TCP 22, 80, dan 443. Jangan membuka rentang TCP 11000–11999 (Xray) atau 12000–12999 (HAProxy) ke publik. Semua listener tersebut hanya bind ke loopback. Jika menggunakan UFW:
 
 ```bash
 sudo ufw allow 22/tcp
