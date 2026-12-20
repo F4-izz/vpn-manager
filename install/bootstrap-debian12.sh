@@ -89,7 +89,11 @@ install_packages(){
 write_xray(){
   install -d -m 0755 /usr/local/etc/xray
   if [[ -e "$XRAY_CONFIG" ]]; then
-    die "$XRAY_CONFIG already exists. Refusing to overwrite an existing configuration."
+    # The pinned upstream installer creates an empty {} config on a fresh install.
+    # Replace only that known placeholder; never overwrite a non-empty configuration.
+    if ! jq -e 'type == "object" and length == 0' "$XRAY_CONFIG" >/dev/null 2>&1; then
+      die "$XRAY_CONFIG contains an existing configuration. Refusing to overwrite it."
+    fi
   fi
   cat > "$XRAY_CONFIG" <<'JSON'
 {
