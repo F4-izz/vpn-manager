@@ -27,6 +27,7 @@ preflight_existing_installation(){
   [[ -e /etc/caddy/vpn-manager-routes.caddy ]] && existing+=("/etc/caddy/vpn-manager-routes.caddy")
   [[ -e "$BASE/config/accounts.json" ]] && existing+=("$BASE/config/accounts.json")
   [[ -e "$BASE/config/domain" ]] && existing+=("$BASE/config/domain")
+  [[ -e /etc/haproxy/haproxy.cfg ]] && existing+=("/etc/haproxy/haproxy.cfg")
   if (( ${#existing[@]} > 0 )); then
     printf 'ERROR: Existing configuration detected; bootstrap will not overwrite it:\n' >&2
     printf '  - %s\n' "${existing[@]}" >&2
