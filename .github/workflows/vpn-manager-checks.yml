@@ -23,12 +23,12 @@ jobs:
           bash -n tests/test-connection-renderer.sh
           bash -n tests/test-account-validator.sh
           bash -n tests/test-bootstrap-paths.sh
-          python3 -m py_compile scripts/lib/validate_backup.py tests/test-backup-validator.py
+          python3 -m py_compile scripts/lib/validate_backup.py scripts/lib/backup_crypto.py tests/test-backup-validator.py tests/test-backup-crypto.py
       - name: Run offline connection renderer test
         run: bash tests/test-connection-renderer.sh
       - name: Run bootstrap path consistency test
         run: bash tests/test-bootstrap-paths.sh
-      - name: Run backup archive security tests
+      - name: Run authenticated backup cryptography tests\n        run: python3 tests/test-backup-crypto.py\n      - name: Run backup archive security tests
         run: python3 tests/test-backup-validator.py
       - name: Run restored account database validation tests
         run: bash tests/test-account-validator.sh
