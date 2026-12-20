@@ -8,7 +8,8 @@ VPN Manager adalah kumpulan script Bash untuk membantu administrator VPS Debian 
 
 - Bootstrap dependensi untuk Debian 12.
 - Caddy sebagai reverse proxy HTTPS dengan sertifikat otomatis Let's Encrypt.
-- Xray WebSocket per akun pada localhost untuk VMess, VLESS, dan Trojan.\n- HAProxy TCP listener khusus per akun dengan nilai `connection_limit` yang dapat diatur administrator.
+- Xray WebSocket per akun pada localhost untuk VMess, VLESS, dan Trojan.
+- HAProxy TCP listener khusus per akun dengan nilai `connection_limit` yang dapat diatur administrator.
 - Pembuatan dan penghapusan akun SSH forwarding-only.
 - Pembuatan dan penghapusan klien Xray.
 - Masa aktif akun dan pembersihan akun Xray/SSH yang kedaluwarsa melalui cron.
@@ -73,9 +74,9 @@ sudo vpn-manager
 | TCP 22 | SSH | Ya, batasi sumber IP admin jika memungkinkan |
 | TCP 80 | ACME HTTP challenge / redirect | Ya |
 | TCP 443 | Caddy HTTPS dan WebSocket | Ya |
-| TCP 10001 | Xray VMess internal | **Tidak** |
-| TCP 10002 | Xray VLESS internal | **Tidak** |
-| TCP 10003 | Xray Trojan internal | **Tidak** |
+| TCP 11000–11999 | Xray inbound per akun (loopback) | **Tidak** |
+| TCP 12000–12999 | HAProxy listener per akun (loopback) | **Tidak** |
+| TCP 19999 | HAProxy stats (loopback) | **Tidak** |
 
 Xray inbounds hanya listen pada `127.0.0.1`. Jangan membuka port 11000–11999, 12000–12999, atau 19999 di firewall maupun security group.
 
