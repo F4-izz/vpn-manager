@@ -19,7 +19,7 @@ Menu menyediakan pembuatan SSH, VMess, VLESS, Trojan, daftar akun, penghapusan, 
 
 ## Backup dan restore
 
-Backup dibuat di `/opt/vpn-manager/backup/` dan dienkripsi menggunakan passphrase yang dimasukkan interaktif. Salin backup terenkripsi ke penyimpanan aman di luar VPS. Jangan simpan passphrase bersama file backup.
+Backup dibuat di `/opt/vpn-manager/backup/` dengan format VMBK2: AES-256-CBC + PBKDF2 + HMAC-SHA256. Passphrase dimasukkan secara interaktif dan tidak disimpan. Restore memverifikasi HMAC sebelum dekripsi. Backup lama yang dibuat dengan format CBC tanpa autentikasi tidak dapat dipulihkan oleh helper baru. Setelah pembaruan, buat backup baru dan uji sebelum menghapus salinan lama. Salin backup terenkripsi ke penyimpanan aman di luar VPS. Jangan simpan passphrase bersama file backup.
 
 Restore memerlukan path file backup dan passphrase yang benar. Uji restore pada server staging sebelum mengandalkannya untuk pemulihan produksi. Akun Linux SSH tidak otomatis direkonstruksi pada VPS baru dari database karena database tidak menyimpan password akun.
 ## Batas koneksi Xray
