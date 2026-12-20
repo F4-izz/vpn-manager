@@ -267,60 +267,55 @@ backup_config(){
 }
 
 restore_backup(){
-  local file="$1" tmp stage root answer domain backup_dir f rel absent_file
+  local file="$1" tmp stage root answer domain backup_dir rel failed=0 rollback_failed=0
   [[ -f "$file" ]] || die "Backup file not found."
   install -d -m 0700 "$BASE/backup"
   tmp="$(mktemp "$BASE/backup/restore.XXXXXX.tar.gz")"
   stage="$(mktemp -d "$BASE/backup/restore-stage.XXXXXX")"
   root="$stage/root"
   install -d -m 0700 "$root"
-  if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$file" -out "$tmp"; then
-    rm -rf "$tmp" "$stage"; die "Decryption failed; wrong passphrase or damaged archive."
-  fi
-  if ! python3 /usr/local/lib/vpn-manager/validate_backup.py "$tmp"; then
-    rm -rf "$tmp" "$stage"; die "Backup archive failed security validation."
-  fi
-  if ! tar --no-same-owner --no-same-permissions -xzf "$tmp" -C "$root"; then
-    rm -rf "$tmp" "$stage"; die "Could not safely extract backup archive."
-  fi
+  if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$file" -out "$tmp"; then rm -rf "$tmp" "$stage"; die "Decryption failed; wrong passphrase or damaged archive."; fi
+  if ! python3 /usr/local/lib/vpn-manager/validate_backup.py "$tmp"; then rm -rf "$tmp" "$stage"; die "Backup archive failed security validation."; fi
+  if ! tar --no-same-owner --no-same-permissions -xzf "$tmp" -C "$root"; then rm -rf "$tmp" "$stage"; die "Could not safely extract backup archive."; fi
   rm -f "$tmp"
   [[ -s "$root/opt/vpn-manager/config/accounts.json" ]] || { rm -rf "$stage"; die "Restored database is empty."; }
   jq -e -f /usr/local/lib/vpn-manager/validate-accounts.jq "$root/opt/vpn-manager/config/accounts.json" >/dev/null || { rm -rf "$stage"; die "Restored account database failed schema or uniqueness validation."; }
   "$BIN" run -test -config "$root/usr/local/etc/xray/config.json" >/dev/null || { rm -rf "$stage"; die "Restored Xray configuration is invalid."; }
-  [[ -s "$root/etc/haproxy/haproxy.cfg" ]] && haproxy -c -f "$root/etc/haproxy/haproxy.cfg" >/dev/null || { rm -rf "$stage"; die "Restored HAProxy configuration is missing or invalid."; }
-  domain="$(cat "$root/opt/vpn-manager/config/domain" 2>/dev/null || true)"
-  [[ -n "$domain" ]] || domain="$DOMAIN"
-  if [[ -f "$root/etc/caddy/Caddyfile" && -f "$root/etc/caddy/vpn-manager-routes.caddy" ]]; then
-    { printf '%s {\n    route {\n' "$domain"; sed 's/^/        /' "$root/etc/caddy/vpn-manager-routes.caddy"; printf '        respond "VPN Manager staging endpoint" 404\n    }\n}\n'; } > "$stage/Caddyfile"
-    caddy validate --config "$stage/Caddyfile" --adapter caddyfile >/dev/null || { rm -rf "$stage"; die "Restored Caddy routes are invalid."; }
-  else
-    rm -rf "$stage"; die "Caddy configuration files are missing from backup."
-  fi
+  haproxy -c -f "$root/etc/haproxy/haproxy.cfg" >/dev/null || { rm -rf "$stage"; die "Restored HAProxy configuration is invalid."; }
+  domain="$(cat "$root/opt/vpn-manager/config/domain")"
+  { printf '%s {\n    route {\n' "$domain"; sed 's/^/        /' "$root/etc/caddy/vpn-manager-routes.caddy"; printf '        respond "VPN Manager staging endpoint" 404\n    }\n}\n'; } > "$stage/Caddyfile"
+  caddy validate --config "$stage/Caddyfile" --adapter caddyfile >/dev/null || { rm -rf "$stage"; die "Restored Caddy routes are invalid."; }
   echo "WARNING: this replaces account database and service configuration."
   read -r -p "Type RESTORE to continue: " answer
   [[ "$answer" == RESTORE ]] || { rm -rf "$stage"; echo "Cancelled."; return; }
   backup_dir="$stage/current"
-  absent_file="$stage/current-absent"
-  : > "$absent_file"
   install -d -m 0700 "$backup_dir"
   local -a targets=(opt/vpn-manager/config/accounts.json opt/vpn-manager/config/domain usr/local/etc/xray/config.json etc/caddy/Caddyfile etc/caddy/vpn-manager-routes.caddy etc/haproxy/haproxy.cfg etc/ssh/sshd_config.d/90-vpn-manager.conf)
   for rel in "${targets[@]}"; do
-    if [[ -e "/$rel" ]]; then mkdir -p "$backup_dir/$(dirname "$rel")"; cp -a "/$rel" "$backup_dir/$rel"; else printf "%s\\n" "$rel" >> "$absent_file"; fi
+    if [[ -e "/$rel" ]]; then
+      install -d -m 0700 "$backup_dir/$(dirname "$rel")"
+      if ! cp -a "/$rel" "$backup_dir/$rel"; then rm -rf "$stage"; die "Could not snapshot /$rel; restore was not started."; fi
+    else printf '%s\n' "$rel" >> "$stage/current-absent"; fi
   done
-  if ! cp -a "$root/." /; then
-    cp -a "$backup_dir/." / 2>/dev/null || true
-    while IFS= read -r rel; do [[ -n "$rel" ]] && rm -f "/$rel"; done < "$absent_file"
-    rm -rf "$stage"; die "Restore copy failed; previous files were put back where possible."
+  for rel in "${targets[@]}"; do
+    if [[ -f "$root/$rel" ]]; then
+      if ! install -d -m 0755 "/$(dirname "$rel")" || ! cp -a "$root/$rel" "/$rel"; then failed=1; break; fi
+    fi
+  done
+  if (( failed == 0 )); then
+    "$BIN" run -test -config "$XRAY_CONFIG" >/dev/null && haproxy -c -f /etc/haproxy/haproxy.cfg >/dev/null && caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null && sshd -t && systemctl restart xray haproxy caddy || failed=1
   fi
-  if ! "$BIN" run -test -config "$XRAY_CONFIG" >/dev/null || ! haproxy -c -f /etc/haproxy/haproxy.cfg >/dev/null || ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null || ! sshd -t || ! systemctl restart xray haproxy caddy; then
-    cp -a "$backup_dir/." / 2>/dev/null || true
-    while IFS= read -r rel; do [[ -n "$rel" ]] && rm -f "/$rel"; done < "$absent_file"
-    systemctl restart xray haproxy caddy || true
-    systemctl reload ssh || true
-    rm -rf "$stage"
-    die "Restore failed; previous configuration was restored where possible."
+  if (( failed != 0 )); then
+    for rel in "${targets[@]}"; do
+      if [[ -f "$backup_dir/$rel" ]]; then install -d -m 0755 "/$(dirname "$rel")" || rollback_failed=1; cp -a "$backup_dir/$rel" "/$rel" || rollback_failed=1; fi
+    done
+    while IFS= read -r rel; do [[ -n "$rel" ]] || continue; rm -f "/$rel" || rollback_failed=1; done < "$stage/current-absent"
+    systemctl restart xray haproxy caddy || rollback_failed=1
+    systemctl reload ssh || rollback_failed=1
+    if (( rollback_failed != 0 )); then echo "CRITICAL: rollback incomplete; recovery files remain in $backup_dir" >&2; die "Restore failed and automatic rollback was incomplete."; fi
+    rm -rf "$stage"; die "Restore failed; previous configuration was restored."
   fi
-  systemctl reload ssh
+  systemctl reload ssh || echo "WARNING: SSH configuration restored, but sshd reload failed." >&2
   rm -rf "$stage"
   echo "Restore completed. Linux SSH accounts are not recreated automatically on another VPS."
 }
