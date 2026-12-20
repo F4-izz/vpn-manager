@@ -43,7 +43,7 @@ install_packages(){
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
   apt-get install -y ca-certificates curl gnupg debian-keyring debian-archive-keyring \
-    apt-transport-https jq openssl uuid-runtime cron openssh-server tar
+    apt-transport-https jq openssl uuid-runtime cron openssh-server tar haproxy
   install -d -m 0755 /etc/apt/keyrings
   curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key |
     gpg --dearmor --yes -o /etc/apt/keyrings/caddy-stable-archive-keyring.gpg
@@ -69,26 +69,7 @@ write_xray(){
   cat > "$XRAY_CONFIG" <<'JSON'
 {
   "log": {"loglevel": "warning"},
-  "inbounds": [
-    {
-      "listen": "127.0.0.1", "port": 10001, "protocol": "vmess",
-      "settings": {"clients": []},
-      "streamSettings": {"network": "ws", "security": "none", "wsSettings": {"path": "/vmess"}},
-      "tag": "vmess-ws"
-    },
-    {
-      "listen": "127.0.0.1", "port": 10002, "protocol": "vless",
-      "settings": {"clients": [], "decryption": "none"},
-      "streamSettings": {"network": "ws", "security": "none", "wsSettings": {"path": "/vless"}},
-      "tag": "vless-ws"
-    },
-    {
-      "listen": "127.0.0.1", "port": 10003, "protocol": "trojan",
-      "settings": {"clients": []},
-      "streamSettings": {"network": "ws", "security": "none", "wsSettings": {"path": "/trojan"}},
-      "tag": "trojan-ws"
-    }
-  ],
+  "inbounds": [],
   "outbounds": [{"protocol": "freedom", "tag": "direct"}]
 }
 JSON
@@ -105,19 +86,12 @@ write_caddy(){
   if [[ -e "$CADDYFILE" ]]; then
     cp -a "$CADDYFILE" "$CADDYFILE.pre-vpn-manager.$(date +%s)"
   fi
+  : > /etc/caddy/vpn-manager-routes.caddy
   cat > "$CADDYFILE" <<EOF
 $DOMAIN {
     encode zstd gzip
-
-    @vmess path /vmess
-    reverse_proxy @vmess 127.0.0.1:10001
-
-    @vless path /vless
-    reverse_proxy @vless 127.0.0.1:10002
-
-    @trojan path /trojan
-    reverse_proxy @trojan 127.0.0.1:10003
-
+    import /etc/caddy/vpn-manager-routes.caddy
+    respond "VPN Manager staging endpoint" 404
     header {
         Strict-Transport-Security "max-age=31536000"
         X-Content-Type-Options "nosniff"
@@ -135,6 +109,29 @@ init_manager_dirs(){
   install -d -m 0700 "$BASE"/{config,backup,logs,generated}
   [[ -e "$BASE/config/accounts.json" ]] || printf '{"accounts":[]}\n' > "$BASE/config/accounts.json"
   chmod 600 "$BASE/config/accounts.json"
+  install -d -m 0755 /usr/local/lib/vpn-manager
+  install -m 0640 "$(dirname "$0")/../scripts/lib/connection-limits.sh" /usr/local/lib/vpn-manager/connection-limits.sh
+  cat > /etc/haproxy/haproxy.cfg <<'HAPROXY'
+global
+    log /dev/log local0
+    log /dev/log local1 notice
+    maxconn 4096
+    user haproxy
+    group haproxy
+    daemon
+
+defaults
+    log global
+    mode tcp
+    option tcplog
+    timeout connect 5s
+    timeout client 1h
+    timeout server 1h
+    timeout queue 5s
+HAPROXY
+  chmod 0640 /etc/haproxy/haproxy.cfg
+  haproxy -c -f /etc/haproxy/haproxy.cfg
+  systemctl enable --now haproxy
 }
 
 main(){
