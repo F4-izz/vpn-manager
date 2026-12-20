@@ -16,8 +16,14 @@ VM_PROXY_PORT_MAX="${VM_PROXY_PORT_MAX:-12999}"
 vm_die(){ printf 'ERROR: %s\n' "$*" >&2; return 1; }
 vm_account_id(){ printf '%s' "$1:$2" | sha256sum | cut -c1-12; }
 vm_validate_limit(){
-  [[ "$1" =~ ^[1-9][0-9]{0,3}$ ]] || vm_die "Connection limit must be an integer from 1 to 4096 (HAProxy global ceiling)."
-  (( 10#$1 <= 4096 )) || vm_die "Connection limit cannot exceed HAProxy global maxconn 4096."
+  if [[ ! "$1" =~ ^[1-9][0-9]{0,3}$ ]]; then
+    vm_die "Connection limit must be an integer from 1 to 4096 (HAProxy global ceiling)."
+    return 1
+  fi
+  if (( 10#$1 > 4096 )); then
+    vm_die "Connection limit cannot exceed HAProxy global maxconn 4096."
+    return 1
+  fi
 }
 
 vm_allocate_port(){
