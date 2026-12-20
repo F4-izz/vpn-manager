@@ -79,6 +79,13 @@ defaults
     timeout server 1h
     timeout queue 5s
 
+listen local_stats
+    bind 127.0.0.1:19999
+    mode http
+    stats enable
+    stats uri /
+    stats refresh 10s
+
 EOF
   : > "$caddy_tmp"
   while IFS= read -r record; do
