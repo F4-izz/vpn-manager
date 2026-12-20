@@ -136,7 +136,8 @@ defaults
 HAPROXY
   chmod 0640 /etc/haproxy/haproxy.cfg
   haproxy -c -f /etc/haproxy/haproxy.cfg
-  systemctl enable --now haproxy
+  systemctl enable haproxy
+  systemctl restart haproxy
 }
 
 main(){
