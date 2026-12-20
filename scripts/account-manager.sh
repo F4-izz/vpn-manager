@@ -326,7 +326,11 @@ restore_backup(){
     fi
   done
   if (( failed == 0 )); then
-    "$BIN" run -test -config "$XRAY_CONFIG" >/dev/null && haproxy -c -f /etc/haproxy/haproxy.cfg >/dev/null && caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null && sshd -t && systemctl restart xray haproxy caddy || failed=1
+    chown root:xray "$XRAY_CONFIG" && chmod 0640 "$XRAY_CONFIG" &&
+      "$BIN" run -test -config "$XRAY_CONFIG" >/dev/null &&
+      haproxy -c -f /etc/haproxy/haproxy.cfg >/dev/null &&
+      caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null &&
+      sshd -t && systemctl restart xray haproxy caddy || failed=1
   fi
   if (( failed != 0 )); then
     for rel in "${targets[@]}"; do
