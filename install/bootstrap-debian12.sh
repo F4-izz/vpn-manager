@@ -40,6 +40,9 @@ validate_domain(){
   [[ -n "$DOMAIN" ]] || read -r -p "VPN domain (e.g. vpn.example.com): " DOMAIN
   DOMAIN="${DOMAIN,,}"
   [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || die "Invalid domain name."
+}
+
+persist_domain(){
   install -d -m 0700 "$BASE/config"
   printf '%s\n' "$DOMAIN" > "$BASE/config/domain"
   chmod 600 "$BASE/config/domain"
@@ -190,6 +193,7 @@ main(){
   check_dns
   log "Installing dependencies and services for $DOMAIN."
   install_packages
+  persist_domain
   init_manager_dirs
   write_xray
   write_caddy
