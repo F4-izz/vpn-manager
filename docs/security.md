@@ -25,7 +25,7 @@ Jangan mengubah aturan SSH tanpa memastikan sesi administrator tetap dapat masuk
 
 ## Fitur yang belum tersedia
 
-Pembatasan koneksi bersamaan per akun Xray memiliki implementasi awal melalui HAProxy TCP `maxconn` per akun. Implementasi ini belum diuji integrasi pada VPS staging, sehingga belum boleh dianggap siap produksi. Batas ini menghitung koneksi TCP/WebSocket aktif, bukan jumlah perangkat fisik. Pembatasan SSH concurrent-session per pengguna belum dibangun sebagai fitur kuota yang tervalidasi.
+Pembatasan koneksi bersamaan per akun Xray memiliki implementasi awal melalui HAProxy TCP `maxconn` per akun. Pemeriksaan otomatis CI telah lulus, tetapi implementasi ini belum diuji integrasi pada VPS staging, sehingga belum boleh dianggap siap produksi. Batas ini menghitung koneksi TCP/WebSocket aktif, bukan jumlah perangkat fisik. Pembatasan SSH concurrent-session per pengguna belum dibangun sebagai fitur kuota yang tervalidasi.
 
 ## Backup
 
