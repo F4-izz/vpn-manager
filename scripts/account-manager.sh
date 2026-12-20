@@ -163,7 +163,7 @@ create_xray(){
   jq --arg p "$proto" --arg u "$user" --arg s "$secret" --arg exp "$exp" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     --arg path "$path" --argjson xp "$xport" --argjson pp "$pport" --argjson lim "$limit" \
     '.accounts += [{protocol:$p,username:$u,credential:$s,expires_at:$exp,created_at:$now,ws_path:$path,xray_port:$xp,proxy_port:$pp,connection_limit:$lim}]' "$DB" | write_db
-  rendered="$(vm_render_configs)"
+  if ! rendered="$(vm_render_configs)"; then cp -a "$old_db" "$DB"; rm -f "$old_db"; die "Could not render account configuration; database restored."; fi
   if ! vm_validate_configs "$rendered" || ! vm_apply_rendered_configs "$rendered"; then
     cp -a "$old_db" "$DB"; rm -rf "$rendered" "$old_db"
     die "Account provisioning failed; account database restored. Check service logs."
@@ -195,7 +195,7 @@ delete_account(){
   elif [[ "$proto" == vmess || "$proto" == vless || "$proto" == trojan ]]; then
     old_db="$(mktemp)"; cp -a "$DB" "$old_db"
     jq --arg u "$user" '.accounts |= map(select(.username!=$u))' "$DB" | write_db
-    rendered="$(vm_render_configs)"
+    if ! rendered="$(vm_render_configs)"; then cp -a "$old_db" "$DB"; rm -f "$old_db"; die "Could not render account configuration; database restored."; fi
     if ! vm_validate_configs "$rendered" || ! vm_apply_rendered_configs "$rendered"; then
       cp -a "$old_db" "$DB"; rm -rf "$rendered" "$old_db"
       die "Delete failed; database restored. Check service logs."
@@ -217,6 +217,24 @@ renew_account(){
   if [[ "$proto" == ssh ]]; then chage -E "$(date -u -d "$exp" '+%Y-%m-%d')" "$user"; fi
   jq --arg u "$user" --arg exp "$exp" '(.accounts[] | select(.username==$u) | .expires_at)=$exp' "$DB" | write_db
   log "Renewed $user until $exp UTC (counted from now)."
+}
+
+set_connection_limit(){
+  local user="$1" limit="$2" record old_db rendered proto
+  vm_validate_limit "$limit"
+  record="$(jq -c --arg u "$user" '.accounts[]? | select(.username==$u)' "$DB" | head -n1)"
+  [[ -n "$record" ]] || die "Account not found."
+  proto="$(jq -r '.protocol' <<<"$record")"
+  [[ "$proto" == vmess || "$proto" == vless || "$proto" == trojan ]] || die "Connection limits apply only to Xray accounts."
+  old_db="$(mktemp)"; cp -a "$DB" "$old_db"
+  jq --arg u "$user" --argjson lim "$limit" '(.accounts[] | select(.username==$u) | .connection_limit)=$lim' "$DB" | write_db
+  if ! rendered="$(vm_render_configs)"; then cp -a "$old_db" "$DB"; rm -f "$old_db"; die "Could not render account configuration; database restored."; fi
+  if ! vm_validate_configs "$rendered" || ! vm_apply_rendered_configs "$rendered"; then
+    cp -a "$old_db" "$DB"; rm -rf "$rendered" "$old_db"
+    die "Limit update failed; database restored. Check service logs."
+  fi
+  rm -rf "$rendered" "$old_db"
+  log "Connection limit for $user updated to $limit."
 }
 
 expire_accounts(){
@@ -300,6 +318,7 @@ menu(){
     echo "8. Run expiry cleanup now"
     echo "9. Create encrypted backup"
     echo "10. Restore encrypted backup"
+    echo "11. Change Xray account connection limit"
     echo "0. Exit"
     read -r -p "Choose: " choice
     case "$choice" in
@@ -309,6 +328,7 @@ menu(){
       5) list_accounts ;;
       6) read -r -p "Username: " u; delete_account "$u" ;;
       7) read -r -p "Username: " u; read -r -p "Additional days from now: " d; renew_account "$u" "$d" ;;
+      11) read -r -p "Xray username: " u; read -r -p "New concurrent connection limit: " lim; set_connection_limit "$u" "$lim" ;;
       8) expire_accounts ;;
       9) backup_config ;;
       10) read -r -p "Encrypted backup path: " f; restore_backup "$f" ;;
