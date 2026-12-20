@@ -102,7 +102,8 @@ write_xray(){
   "outbounds": [{"protocol": "freedom", "tag": "direct"}]
 }
 JSON
-  chmod 600 "$XRAY_CONFIG"
+  chown root:xray "$XRAY_CONFIG"
+  chmod 0640 "$XRAY_CONFIG"
   local xbin
   xbin="$(command -v xray || echo /usr/local/bin/xray)"
   "$xbin" run -test -config "$XRAY_CONFIG"
