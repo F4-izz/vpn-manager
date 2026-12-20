@@ -20,6 +20,7 @@ die(){ echo "ERROR: $*" >&2; exit 1; }
 need_root(){ [[ $EUID -eq 0 ]] || die "Run with sudo: sudo vpn-manager"; }
 deps(){
   for c in jq openssl date flock tar haproxy; do command -v "$c" >/dev/null || die "Missing dependency: $c"; done
+  [[ -r "$VM_LIMITS_LIB" ]] || die "Connection-limit library is missing. Re-run the updated bootstrap."
   [[ -n "$BIN" && -f "$XRAY_CONFIG" && -f "$DB" && -f "$DOMAIN_FILE" ]] || die "VPN Manager bootstrap is incomplete. Run install/bootstrap-debian12.sh first."
 }
 with_lock(){ exec 9>"$LOCK"; flock -n 9 || die "Another VPN Manager operation is running."; }
@@ -82,18 +83,21 @@ EOF
 }
 
 make_link(){
-  local proto="$1" user="$2" secret="$3" payload
+  local proto="$1" user="$2" secret="$3" payload path encoded_path
+  path="$(jq -r --arg u "$user" --arg p "$proto" '.accounts[] | select(.username==$u and .protocol==$p) | .ws_path' "$DB")"
+  [[ "$path" =~ ^/c/[a-f0-9]{48}$ ]] || die "Account WebSocket path is missing or invalid."
+  encoded_path="${path//\//%2F}"
   case "$proto" in
     vmess)
-      payload="$(jq -nc --arg add "$DOMAIN" --arg id "$secret" --arg ps "$user" \
-        '{v:"2",ps:$ps,add:$add,port:"443",id:$id,aid:"0",net:"ws",type:"none",host:$add,path:"/vmess",tls:"tls",sni:$add}')"
+      payload="$(jq -nc --arg add "$DOMAIN" --arg id "$secret" --arg ps "$user" --arg path "$path" \
+        '{v:"2",ps:$ps,add:$add,port:"443",id:$id,aid:"0",net:"ws",type:"none",host:$add,path:$path,tls:"tls",sni:$add}')"
       printf 'vmess://%s\n' "$(printf '%s' "$payload" | base64 -w0)"
       ;;
     vless)
-      printf 'vless://%s@%s:443?encryption=none&security=tls&type=ws&host=%s&path=%%2Fvless&sni=%s#%s\n' "$secret" "$DOMAIN" "$DOMAIN" "$DOMAIN" "$user"
+      printf 'vless://%s@%s:443?encryption=none&security=tls&type=ws&host=%s&path=%s&sni=%s#%s\n' "$secret" "$DOMAIN" "$DOMAIN" "$encoded_path" "$DOMAIN" "$user"
       ;;
     trojan)
-      printf 'trojan://%s@%s:443?security=tls&type=ws&host=%s&path=%%2Ftrojan&sni=%s#%s\n' "$secret" "$DOMAIN" "$DOMAIN" "$DOMAIN" "$user"
+      printf 'trojan://%s@%s:443?security=tls&type=ws&host=%s&path=%s&sni=%s#%s\n' "$secret" "$DOMAIN" "$DOMAIN" "$encoded_path" "$DOMAIN" "$user"
       ;;
   esac
 }
