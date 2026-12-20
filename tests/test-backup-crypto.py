@@ -17,6 +17,16 @@ with tempfile.TemporaryDirectory() as directory:
     assert encrypted.read_bytes().startswith(b"VMBK2")
     decrypt_file(encrypted, restored, "correct horse battery staple")
     assert restored.read_bytes() == source.read_bytes()
+    assert (encrypted.stat().st_mode & 0o777) == 0o600
+    assert (restored.stat().st_mode & 0o777) == 0o600
+
+    # Encryption must not overwrite an existing backup.
+    try:
+        encrypt_file(source, encrypted, "correct horse battery staple")
+    except FileExistsError:
+        pass
+    else:
+        raise SystemExit("FAIL: encryption overwrote an existing backup")
 
     wrong = root / "wrong.tar.gz"
     try:
@@ -47,4 +57,15 @@ with tempfile.TemporaryDirectory() as directory:
     else:
         raise SystemExit("FAIL: oversized encrypted backup was accepted")
 
-print("PASS: authenticated encryption round-trip; wrong passphrase, tampering and oversized files rejected.")
+    # Failed authentication must not create or damage the requested output.
+    protected = root / "protected.tar.gz"
+    protected.write_bytes(b"keep-existing-data")
+    try:
+        decrypt_file(altered, protected, "correct horse battery staple")
+    except ValueError:
+        pass
+    else:
+        raise SystemExit("FAIL: tampered backup was accepted")
+    assert protected.read_bytes() == b"keep-existing-data"
+
+print("PASS: authenticated encryption round-trip; permissions, no-overwrite, wrong passphrase, tampering and oversized files verified.")
