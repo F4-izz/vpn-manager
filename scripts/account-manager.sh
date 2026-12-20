@@ -268,68 +268,7 @@ restore_backup(){
   if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$file" -out "$tmp"; then
     rm -rf "$tmp" "$stage"; die "Decryption failed; wrong passphrase or damaged archive."
   fi
-  # Validate archive members before extraction. Reject links and special files to
-  # prevent path redirection, traversal, and extraction of unexpected content.
-  if ! python3 - "$tmp" <<'PY'
-import sys, tarfile
-archive = sys.argv[1]
-allowed_files = {
-    "opt/vpn-manager/config/accounts.json",
-    "opt/vpn-manager/config/domain",
-    "usr/local/etc/xray/config.json",
-    "etc/caddy/Caddyfile",
-    "etc/caddy/vpn-manager-routes.caddy",
-    "etc/haproxy/haproxy.cfg",
-    "etc/ssh/sshd_config.d/90-vpn-manager.conf",
-}
-allowed_dirs = {
-    "opt", "opt/vpn-manager", "opt/vpn-manager/config",
-    "usr", "usr/local", "usr/local/etc", "usr/local/etc/xray",
-    "etc", "etc/caddy", "etc/haproxy", "etc/ssh",
-    "etc/ssh/sshd_config.d",
-}
-seen = set()
-total = 0
-try:
-    with tarfile.open(archive, "r:gz") as tf:
-        members = tf.getmembers()
-        if len(members) > 64:
-            raise ValueError("too many archive entries")
-        for m in members:
-            name = m.name.rstrip("/")
-            if (not name or name.startswith("/") or
-                any(part in ("", ".", "..") for part in name.split("/"))):
-                raise ValueError("unsafe archive path")
-            if name in seen:
-                raise ValueError("duplicate archive path")
-            seen.add(name)
-            if m.isdir():
-                if name not in allowed_dirs:
-                    raise ValueError("unexpected directory: " + name)
-            elif m.isfile():
-                if name not in allowed_files:
-                    raise ValueError("unexpected file: " + name)
-                if m.size > 16 * 1024 * 1024:
-                    raise ValueError("archive member too large")
-                total += m.size
-            else:
-                raise ValueError("links and special archive entries are forbidden")
-        required = {
-            "opt/vpn-manager/config/accounts.json",
-            "usr/local/etc/xray/config.json",
-            "etc/caddy/Caddyfile",
-            "etc/caddy/vpn-manager-routes.caddy",
-            "etc/haproxy/haproxy.cfg",
-        }
-        if not required.issubset(seen):
-            raise ValueError("required configuration files are missing")
-        if total > 64 * 1024 * 1024:
-            raise ValueError("archive expands beyond the allowed size")
-except Exception as exc:
-    print("Invalid backup archive: " + str(exc), file=sys.stderr)
-    sys.exit(1)
-PY
-  then
+  if ! python3 /usr/local/lib/vpn-manager/validate-backup.py "$tmp"; then
     rm -rf "$tmp" "$stage"; die "Backup archive failed security validation."
   fi
   if ! tar --no-same-owner --no-same-permissions -xzf "$tmp" -C "$root"; then
