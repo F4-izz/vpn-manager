@@ -28,7 +28,9 @@ jobs:
         run: bash tests/test-connection-renderer.sh
       - name: Run bootstrap path consistency test
         run: bash tests/test-bootstrap-paths.sh
-      - name: Run authenticated backup cryptography tests\n        run: python3 tests/test-backup-crypto.py\n      - name: Run backup archive security tests
+      - name: Run authenticated backup cryptography tests
+        run: python3 tests/test-backup-crypto.py
+      - name: Run backup archive security tests
         run: python3 tests/test-backup-validator.py
       - name: Run restored account database validation tests
         run: bash tests/test-account-validator.sh
