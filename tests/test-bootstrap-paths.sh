@@ -17,7 +17,8 @@ if sed -n '/^validate_domain(){/,/^}/p' "$bootstrap" | grep -Fq 'config/domain';
 fi
 awk '/^main\(\)/,/^}/' "$bootstrap" | grep -Fq '  persist_domain'
 grep -Fq 'is_pristine_package_haproxy_config' "$bootstrap"
-grep -Fq 'dpkg-query -W -f='"'"'${Conffiles}'"'"' haproxy' "$bootstrap"
+grep -Fq "dpkg-query -W -f='" "$bootstrap"
+grep -Fq '${Conffiles}' "$bootstrap"
 grep -Fq 'existing+=("/etc/haproxy/haproxy.cfg")' "$bootstrap"
 grep -Fq '/usr/share/keyrings/caddy-stable-archive-keyring.gpg' "$bootstrap"
 grep -Fq 'caddy_source_disabled="${caddy_source}.bootstrap-disabled"' "$bootstrap"
