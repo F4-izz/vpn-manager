@@ -284,7 +284,7 @@ backup_config(){
     { rm -f "$tmp"; die "Backup failed; required files may be missing."; }
   echo "Enter a strong backup passphrase (at least 16 characters). It is not stored."
   python3 /usr/local/lib/vpn-manager/backup_crypto.py encrypt "$tmp" "$dest" ||
-    { rm -f "$tmp" "$dest"; die "Authenticated backup encryption failed."; }
+    { rm -f "$tmp"; die "Authenticated backup encryption failed; any pre-existing backup was left untouched."; }
   rm -f "$tmp"; chmod 600 "$dest"
   echo "Encrypted backup created: $dest"
 }
