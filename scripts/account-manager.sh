@@ -19,7 +19,7 @@ log(){ printf '[%s] %s\n' "$(date -Is)" "$*"; }
 die(){ echo "ERROR: $*" >&2; exit 1; }
 need_root(){ [[ $EUID -eq 0 ]] || die "Run with sudo: sudo vpn-manager"; }
 deps(){
-  for c in jq openssl date flock tar haproxy; do command -v "$c" >/dev/null || die "Missing dependency: $c"; done
+  for c in jq openssl date flock tar haproxy caddy ss sha256sum; do command -v "$c" >/dev/null || die "Missing dependency: $c"; done
   [[ -r "$VM_LIMITS_LIB" ]] || die "Connection-limit library is missing. Re-run the updated bootstrap."
   [[ -n "$BIN" && -f "$XRAY_CONFIG" && -f "$DB" && -f "$DOMAIN_FILE" ]] || die "VPN Manager bootstrap is incomplete. Run install/bootstrap-debian12.sh first."
 }
