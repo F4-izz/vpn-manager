@@ -9,6 +9,7 @@ grep -Fq 'install -m 0750 "$(dirname "$0")/../scripts/lib/validate_backup.py" /u
 grep -Fq '[[ -x /usr/local/lib/vpn-manager/validate_backup.py ]]' "$manager"
 grep -Fq 'XRAY_INSTALL_COMMIT="9d3ad49a3294d4c1d042f1fb6a16360b4d1befd1"' "$bootstrap"
 grep -Fq 'preflight_existing_installation' "$bootstrap"
+grep -Fq 'existing+=("/etc/haproxy/haproxy.cfg")' "$bootstrap"
 grep -Fq 'curl -fsSL "https://github.com/XTLS/Xray-install/raw/$XRAY_INSTALL_COMMIT/install-release.sh"' "$bootstrap"
 grep -Fq "jq -e 'type == \"object\" and length == 0'" "$bootstrap"
 grep -Fq 'chown root:xray "$XRAY_CONFIG"' "$bootstrap"
