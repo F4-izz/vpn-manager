@@ -43,7 +43,7 @@ install_packages(){
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
   apt-get install -y ca-certificates curl gnupg debian-keyring debian-archive-keyring \
-    apt-transport-https jq openssl uuid-runtime cron openssh-server tar haproxy
+    apt-transport-https jq openssl uuid-runtime cron openssh-server tar haproxy iproute2
   install -d -m 0755 /etc/apt/keyrings
   curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key |
     gpg --dearmor --yes -o /etc/apt/keyrings/caddy-stable-archive-keyring.gpg
@@ -158,6 +158,6 @@ main(){
   write_xray
   write_caddy
   log "Bootstrap completed. Check: curl -I https://$DOMAIN"
-  log "Public inbound ports: TCP 22, 80, 443. Do not expose Xray ports 10001-10003."
+  log "Public inbound ports: TCP 22, 80, 443. Do not expose internal Xray ports 11000-11999 or HAProxy ports 12000-12999."
 }
 main "$@"
