@@ -116,7 +116,7 @@ init_manager_dirs(){
   chmod 600 "$BASE/config/accounts.json"
   install -d -m 0755 /usr/local/lib/vpn-manager
   install -m 0640 "$(dirname "$0")/../scripts/lib/connection-limits.sh" /usr/local/lib/vpn-manager/connection-limits.sh
-  install -m 0750 "$(dirname "$0")/../scripts/lib/validate_backup.py" /usr/local/lib/vpn-manager/validate-backup.py
+  install -m 0750 "$(dirname "$0")/../scripts/lib/validate_backup.py" /usr/local/lib/vpn-manager/validate_backup.py
   install -m 0640 "$(dirname "$0")/../scripts/lib/validate-accounts.jq" /usr/local/lib/vpn-manager/validate-accounts.jq
   cat > /etc/haproxy/haproxy.cfg <<'HAPROXY'
 global
