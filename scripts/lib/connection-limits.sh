@@ -159,33 +159,38 @@ vm_apply_rendered_configs(){
   done
 
   restore_previous(){
-    local target saved
+    local target saved failed=0
     for target in "$VM_XRAY_CONFIG" "$VM_HAPROXY_CONFIG" "$VM_CADDY_ROUTES"; do
       saved="$backup/$(basename "$target")"
       if [[ -f "$saved" ]]; then
-        install -d -m 0755 "$(dirname "$target")"
-        cp -a "$saved" "$target" || true
+        install -d -m 0755 "$(dirname "$target")" || { failed=1; continue; }
+        cp -a "$saved" "$target" || failed=1
       elif [[ -f "$saved.absent" ]]; then
-        rm -f "$target"
+        rm -f "$target" || failed=1
       fi
     done
+    return "$failed"
   }
 
   if ! install -d -m 0755 "$(dirname "$VM_XRAY_CONFIG")" "$(dirname "$VM_HAPROXY_CONFIG")" "$(dirname "$VM_CADDY_ROUTES")" ||
      ! install -m 0600 "$dir/xray.json" "$VM_XRAY_CONFIG" ||
      ! install -m 0640 "$dir/haproxy.cfg" "$VM_HAPROXY_CONFIG" ||
      ! install -o root -g caddy -m 0640 "$dir/routes.caddy" "$VM_CADDY_ROUTES"; then
-    restore_previous
-    rm -rf "$backup"
-    vm_die "Could not install generated configuration; previous files were restored."
+    if restore_previous; then
+      rm -rf "$backup"
+      vm_die "Could not install generated configuration; previous files were restored."
+    else
+      vm_die "CRITICAL: configuration install failed and rollback was incomplete; recovery files remain in $backup."
+    fi
     return 1
   fi
 
   if ! systemctl restart xray haproxy caddy; then
-    restore_previous
-    systemctl restart xray haproxy caddy || true
-    rm -rf "$backup"
-    vm_die "Service apply failed; previous configuration files were restored."
+    if restore_previous && systemctl restart xray haproxy caddy; then
+      vm_die "Service apply failed; previous configuration and services were restored."
+    else
+      vm_die "CRITICAL: service apply failed and automatic rollback was incomplete; recovery files remain in $backup."
+    fi
     return 1
   fi
   # Keep the uniquely named backup for administrator recovery.
