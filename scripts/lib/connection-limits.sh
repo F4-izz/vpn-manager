@@ -141,23 +141,52 @@ vm_validate_configs(){
 }
 
 vm_apply_rendered_configs(){
-  local dir="$1" stamp backup f b
-  stamp="$(date +%s)"
-  backup="$VM_BASE/backup/connection-limits-$stamp"
-  install -d -m 0700 "$VM_BASE/backup" "$backup"
+  local dir="$1" backup f b
+  install -d -m 0700 "$VM_BASE/backup"
+  backup="$(mktemp -d "$VM_BASE/backup/connection-limits.XXXXXX")" || return 1
+
+  # Complete the backup before changing any live file.
   for f in "$VM_XRAY_CONFIG" "$VM_HAPROXY_CONFIG" "$VM_CADDY_ROUTES"; do
-    if [[ -e "$f" ]]; then cp -a "$f" "$backup/$(basename "$f")"; else : > "$backup/$(basename "$f").absent"; fi
+    if [[ -e "$f" ]]; then
+      if ! cp -a "$f" "$backup/$(basename "$f")"; then
+        rm -rf "$backup"
+        vm_die "Could not back up $(basename "$f"); no live configuration was changed."
+        return 1
+      fi
+    else
+      : > "$backup/$(basename "$f").absent"
+    fi
   done
-  install -d -m 0755 "$(dirname "$VM_XRAY_CONFIG")" "$(dirname "$VM_HAPROXY_CONFIG")" "$(dirname "$VM_CADDY_ROUTES")"
-  install -m 0600 "$dir/xray.json" "$VM_XRAY_CONFIG"
-  install -m 0640 "$dir/haproxy.cfg" "$VM_HAPROXY_CONFIG"
-  install -o root -g caddy -m 0640 "$dir/routes.caddy" "$VM_CADDY_ROUTES"
-  if ! systemctl restart xray haproxy caddy; then
-    for f in "$VM_XRAY_CONFIG" "$VM_HAPROXY_CONFIG" "$VM_CADDY_ROUTES"; do
-      b="$backup/$(basename "$f")"
-      if [[ -f "$b" ]]; then cp -a "$b" "$f"; elif [[ -f "$b.absent" ]]; then rm -f "$f"; fi
+
+  restore_previous(){
+    local target saved
+    for target in "$VM_XRAY_CONFIG" "$VM_HAPROXY_CONFIG" "$VM_CADDY_ROUTES"; do
+      saved="$backup/$(basename "$target")"
+      if [[ -f "$saved" ]]; then
+        install -d -m 0755 "$(dirname "$target")"
+        cp -a "$saved" "$target" || true
+      elif [[ -f "$saved.absent" ]]; then
+        rm -f "$target"
+      fi
     done
-    systemctl restart xray haproxy caddy || true
-    vm_die "Service apply failed; previous files were restored where backups existed."
+  }
+
+  if ! install -d -m 0755 "$(dirname "$VM_XRAY_CONFIG")" "$(dirname "$VM_HAPROXY_CONFIG")" "$(dirname "$VM_CADDY_ROUTES")" ||
+     ! install -m 0600 "$dir/xray.json" "$VM_XRAY_CONFIG" ||
+     ! install -m 0640 "$dir/haproxy.cfg" "$VM_HAPROXY_CONFIG" ||
+     ! install -o root -g caddy -m 0640 "$dir/routes.caddy" "$VM_CADDY_ROUTES"; then
+    restore_previous
+    rm -rf "$backup"
+    vm_die "Could not install generated configuration; previous files were restored."
+    return 1
   fi
+
+  if ! systemctl restart xray haproxy caddy; then
+    restore_previous
+    systemctl restart xray haproxy caddy || true
+    rm -rf "$backup"
+    vm_die "Service apply failed; previous configuration files were restored."
+    return 1
+  fi
+  # Keep the uniquely named backup for administrator recovery.
 }
