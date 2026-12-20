@@ -87,6 +87,8 @@ write_caddy(){
     cp -a "$CADDYFILE" "$CADDYFILE.pre-vpn-manager.$(date +%s)"
   fi
   : > /etc/caddy/vpn-manager-routes.caddy
+  chown root:caddy /etc/caddy/vpn-manager-routes.caddy
+  chmod 0640 /etc/caddy/vpn-manager-routes.caddy
   cat > "$CADDYFILE" <<EOF
 $DOMAIN {
     encode zstd gzip
@@ -102,6 +104,7 @@ $DOMAIN {
     }
 }
 EOF
+  chmod 0644 "$CADDYFILE"
   caddy validate --config "$CADDYFILE" --adapter caddyfile
   systemctl enable caddy
   systemctl restart caddy
