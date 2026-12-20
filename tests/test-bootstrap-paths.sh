@@ -16,7 +16,10 @@ if sed -n '/^validate_domain(){/,/^}/p' "$bootstrap" | grep -Fq 'config/domain';
   echo "FAIL: domain is persisted before DNS/package preflight completes." >&2; exit 1
 fi
 awk '/^main\(\)/,/^}/' "$bootstrap" | grep -Fq '  persist_domain'
+grep -Fq 'is_pristine_package_haproxy_config' "$bootstrap"
+grep -Fq 'dpkg-query -W -f='"'"'${Conffiles}'"'"' haproxy' "$bootstrap"
 grep -Fq 'existing+=("/etc/haproxy/haproxy.cfg")' "$bootstrap"
+grep -Fq '/usr/share/keyrings/caddy-stable-archive-keyring.gpg' "$bootstrap"
 grep -Fq 'curl -fsSL "https://github.com/XTLS/Xray-install/raw/$XRAY_INSTALL_COMMIT/install-release.sh"' "$bootstrap"
 grep -Fq "jq -e 'type == \"object\" and length == 0'" "$bootstrap"
 grep -Fq 'chown root:xray "$XRAY_CONFIG"' "$bootstrap"
