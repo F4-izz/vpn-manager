@@ -173,7 +173,7 @@ vm_apply_rendered_configs(){
   }
 
   if ! install -d -m 0755 "$(dirname "$VM_XRAY_CONFIG")" "$(dirname "$VM_HAPROXY_CONFIG")" "$(dirname "$VM_CADDY_ROUTES")" ||
-     ! install -m 0600 "$dir/xray.json" "$VM_XRAY_CONFIG" ||
+     ! install -o root -g xray -m 0640 "$dir/xray.json" "$VM_XRAY_CONFIG" ||
      ! install -m 0640 "$dir/haproxy.cfg" "$VM_HAPROXY_CONFIG" ||
      ! install -o root -g caddy -m 0640 "$dir/routes.caddy" "$VM_CADDY_ROUTES"; then
     if restore_previous; then
