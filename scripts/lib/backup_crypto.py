@@ -26,7 +26,7 @@ def _run_openssl(mode, source, destination, password, salt):
     try:
         command = [
             "openssl", "enc", "-aes-256-cbc", "-pbkdf2",
-            "-iter", str(ITERATIONS), "-S", salt.hex(),
+            "-iter", str(ITERATIONS), "-md", "sha256", "-S", salt.hex(),
             "-pass", "file:" + secret_path, "-in", str(source),
             "-out", str(destination),
         ]
