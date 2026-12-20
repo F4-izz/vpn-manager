@@ -40,4 +40,16 @@ grep -q 'server xray_.*127.0.0.1:11000 maxconn 2' "$OUT/haproxy.cfg"
 grep -q 'server xray_.*127.0.0.1:11001 maxconn 5' "$OUT/haproxy.cfg"
 grep -q '/c/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$OUT/routes.caddy"
 grep -q '/c/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' "$OUT/routes.caddy"
-echo "PASS: per-account Xray, HAProxy maxconn, and Caddy routes rendered."
+# Limits outside the supported range must be rejected.
+if vm_validate_limit 0 >/dev/null 2>&1; then
+  echo "FAIL: zero connection limit was accepted." >&2; exit 1
+fi
+if vm_validate_limit 4097 >/dev/null 2>&1; then
+  echo "FAIL: limit above HAProxy global maxconn was accepted." >&2; exit 1
+fi
+vm_validate_limit 4096
+# Every generated listener must be loopback-only.
+if grep -Eq '^[[:space:]]*bind (?!127\\.0\\.0\\.1:)' "$OUT/haproxy.cfg"; then
+  echo "FAIL: a non-loopback HAProxy bind was generated." >&2; exit 1
+fi
+echo "PASS: per-account Xray, HAProxy maxconn, Caddy routes, and limit validation."
