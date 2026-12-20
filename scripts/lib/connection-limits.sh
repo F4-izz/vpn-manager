@@ -98,7 +98,7 @@ EOF
     pport="$(jq -r '.proxy_port // empty' <<<"$record")"
     limit="$(jq -r '.connection_limit // empty' <<<"$record")"
     path="$(jq -r '.ws_path // empty' <<<"$record")"
-    [[ "$xport" =~ ^[0-9]+$ && "$pport" =~ ^[0-9]+$ && "$limit" =~ ^[1-9][0-9]{0,3}$ && "$path" =~ ^/c/[a-f0-9]{48}$ ]] || { rm -rf "$tmp"; vm_die "Account $user lacks valid connection-limit metadata; migrate or repair it first."; }
+    [[ "$xport" =~ ^[0-9]+$ && "$pport" =~ ^[0-9]+$ && "$limit" =~ ^[1-9][0-9]{0,3}$ && "$path" =~ ^/c/[a-f0-9]{48}$ ]] && (( 10#$limit <= 4096 )) || { rm -rf "$tmp"; vm_die "Account $user lacks valid connection-limit metadata; migrate or repair it first."; }
     vm_xray_inbound_json "$record" | jq -s '.[0]' > "$tmp/inbound.json"
     jq --slurpfile inbound "$tmp/inbound.json" '.inbounds += $inbound' "$xray_tmp" > "$tmp/xray.next"
     mv "$tmp/xray.next" "$xray_tmp"
