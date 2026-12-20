@@ -1,0 +1,25 @@
+name: VPN Manager shell checks
+
+on:
+  push:
+    branches:
+      - feature/v2.2-connection-limiter
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  shell-and-renderer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: sudo apt-get update && sudo apt-get install -y jq
+      - name: Check Bash syntax
+        run: |
+          bash -n install/bootstrap-debian12.sh
+          bash -n scripts/account-manager.sh
+          bash -n scripts/lib/connection-limits.sh
+          bash -n tests/test-connection-renderer.sh
+      - name: Run offline connection renderer test
+        run: bash tests/test-connection-renderer.sh
