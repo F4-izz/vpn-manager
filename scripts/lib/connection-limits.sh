@@ -21,7 +21,7 @@ vm_allocate_port(){
   local db="$1" field="$2" min="$3" max="$4" port used
   for ((port=min; port<=max; port++)); do
     used="$(jq -r --arg f "$field" --argjson p "$port" '[.accounts[]? | select(.[$f] == $p)] | length' "$db")"
-    if [[ "$used" == "0" ]]; then printf '%s\n' "$port"; return 0; fi
+    if [[ "$used" == "0" ]] && ! ss -H -ltn "sport = :$port" | grep -q .; then printf '%s\n' "$port"; return 0; fi
   done
   vm_die "No free port in range $min-$max."
 }
