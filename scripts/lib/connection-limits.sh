@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# Per-account Xray WebSocket + HAProxy TCP connection limiter.
+# Sourced by vpn-manager; requires bash, jq, openssl, xray, haproxy, caddy.
+set -Eeuo pipefail
+
+VM_BASE="${VM_BASE:-/opt/vpn-manager}"
+VM_DB="${VM_DB:-$VM_BASE/config/accounts.json}"
+VM_XRAY_CONFIG="${VM_XRAY_CONFIG:-/usr/local/etc/xray/config.json}"
+VM_HAPROXY_CONFIG="${VM_HAPROXY_CONFIG:-/etc/haproxy/haproxy.cfg}"
+VM_CADDY_ROUTES="${VM_CADDY_ROUTES:-/etc/caddy/vpn-manager-routes.caddy}"
+VM_XRAY_PORT_MIN="${VM_XRAY_PORT_MIN:-11000}"
+VM_XRAY_PORT_MAX="${VM_XRAY_PORT_MAX:-11999}"
+VM_PROXY_PORT_MIN="${VM_PROXY_PORT_MIN:-12000}"
+VM_PROXY_PORT_MAX="${VM_PROXY_PORT_MAX:-12999}"
+
+vm_die(){ printf 'ERROR: %s\n' "$*" >&2; return 1; }
+vm_account_id(){
+  printf '%s' "$1:$2" | sha256sum | cut -c1-12
+}
+vm_validate_limit(){
+  [[ "$1" =~ ^[1-9][0-9]{0,3}$ ]] || vm_die "Connection limit must be an integer from 1 to 9999."
+}
+vm_allocate_port(){
+  local db="$1" field="$2" min="$3" max="$4" port used
+  for ((port=min; port<=max; port++)); do
+    used="$(jq -r --arg f "$field" --argjson p "$port" '[.accounts[]? | select(.[$f] == $p)] | length' "$db")"
+    if [[ "$used" == "0" ]]; then printf '%s\n' "$port"; return 0; fi
+  done
+  vm_die "No free port in range $min-$max."
+}
+vm_new_path(){
+  printf '/c/%s\n' "$(openssl rand -hex 24)"
+}
+vm_xray_inbound_json(){
+  local record="$1" proto user secret port path email
+  proto="$(jq -r '.protocol' <<<"$record")"
+  user="$(jq -r '.username' <<<"$record")"
+  secret="$(jq -r '.credential' <<<"$record")"
+  port="$(jq -r '.xray_port' <<<"$record")"
+  path="$(jq -r '.ws_path' <<<"$record")"
+  email="$proto:$user"
+  case "$proto" in
+    vmess)
+      jq -n --arg email "$email" --arg secret "$secret" --arg path "$path" --argjson port "$port" \
+        '{listen:"127.0.0.1",port:$port,protocol:"vmess",settings:{clients:[{id:$secret,alterId:0,email:$email}]},streamSettings:{network:"ws",security:"none",wsSettings:{path:$path}},tag:("vm-"+($email|@base64|gsub("[^A-Za-z0-9]";"")))}'
+      ;;
+    vless)
+      jq -n --arg email "$email" --arg secret "$secret" --arg path "$path" --argjson port "$port" \
+        '{listen:"127.0.0.1",port:$port,protocol:"vless",settings:{clients:[{id:$secret,email:$email}],decryption:"none"},streamSettings:{network:"ws",security:"none",wsSettings:{path:$path}},tag:("vl-"+($email|@base64|gsub("[^A-Za-z0-9]";"")))}'
+      ;;
+    trojan)
+      jq -n --arg email "$email" --arg secret "$secret" --arg path "$path" --argjson port "$port" \
+        '{listen:"127.0.0.1",port:$port,protocol:"trojan",settings:{clients:[{password:$secret,email:$email}]},streamSettings:{network:"ws",security:"none",wsSettings:{path:$path}},tag:("tr-"+($email|@base64|gsub("[^A-Za-z0-9]";"")))}'
+      ;;
+    *) vm_die "Unsupported Xray protocol: $proto" ;;
+  esac
+}
+vm_render_configs(){
+  [[ -s "$VM_DB" ]] || vm_die "Account database missing or empty."
+  jq -e '.accounts | type == "array"' "$VM_DB" >/dev/null || vm_die "Invalid account database."
+  local tmp xray_tmp haproxy_tmp caddy_tmp record proto user id xport pport limit path
+  tmp="$(mktemp -d)"
+  xray_tmp="$tmp/xray.json"; haproxy_tmp="$tmp/haproxy.cfg"; caddy_tmp="$tmp/routes.caddy"
+  printf '{"log":{"loglevel":"warning"},"inbounds":[],"outbounds":[{"protocol":"freedom","tag":"direct"}]}\n' > "$xray_tmp"
+  cat > "$haproxy_tmp" <<'EOF'
+global
+    log /dev/log local0
+    log /dev/log local1 notice
+    maxconn 4096
+    user haproxy
+    group haproxy
+    daemon
+
+defaults
+    log global
+    mode tcp
+    option tcplog
+    timeout connect 5s
+    timeout client 1h
+    timeout server 1h
+    timeout queue 5s
+
+EOF
+  : > "$caddy_tmp"
+  while IFS= read -r record; do
+    [[ -n "$record" ]] || continue
+    proto="$(jq -r '.protocol' <<<"$record")"
+    user="$(jq -r '.username' <<<"$record")"
+    id="$(vm_account_id "$proto" "$user")"
+    xport="$(jq -r '.xray_port // empty' <<<"$record")"
+    pport="$(jq -r '.proxy_port // empty' <<<"$record")"
+    limit="$(jq -r '.connection_limit // empty' <<<"$record")"
+    path="$(jq -r '.ws_path // empty' <<<"$record")"
+    [[ "$xport" =~ ^[0-9]+$ && "$pport" =~ ^[0-9]+$ && "$limit" =~ ^[1-9][0-9]{0,3}$ && "$path" =~ ^/c/[a-f0-9]{48}$ ]] || { rm -rf "$tmp"; vm_die "Account $user lacks valid connection-limit metadata; migrate or repair it first."; }
+    vm_xray_inbound_json "$record" | jq -s '.[0]' > "$tmp/inbound.json"
+    jq --slurpfile inbound "$tmp/inbound.json" '.inbounds += $inbound' "$xray_tmp" > "$tmp/xray.next"
+    mv "$tmp/xray.next" "$xray_tmp"
+    cat >> "$haproxy_tmp" <<EOF
+frontend f_$id
+    bind 127.0.0.1:$pport
+    mode tcp
+    default_backend b_$id
+
+backend b_$id
+    mode tcp
+    server xray_$id 127.0.0.1:$xport maxconn $limit
+
+EOF
+    cat >> "$caddy_tmp" <<EOF
+@vpn_$id path $path
+reverse_proxy @vpn_$id 127.0.0.1:$pport
+
+EOF
+  done < <(jq -c '.accounts[]? | select(.protocol == "vmess" or .protocol == "vless" or .protocol == "trojan")' "$VM_DB")
+  chmod 600 "$xray_tmp" "$haproxy_tmp" "$caddy_tmp"
+  printf '%s\n' "$tmp"
+}
+vm_validate_configs(){
+  local dir="$1"
+  xray run -test -config "$dir/xray.json" >/dev/null
+  haproxy -c -f "$dir/haproxy.cfg" >/dev/null
+  # Validate the route snippet as a standalone Caddy site fragment using a temporary full config.
+  local domain
+  domain="$(cat "$VM_BASE/config/domain")"
+  { printf '%s {\n'; cat "$dir/routes.caddy"; printf '}\n'; } > "$dir/Caddyfile"
+  caddy validate --config "$dir/Caddyfile" --adapter caddyfile >/dev/null
+}
+vm_apply_rendered_configs(){
+  local dir="$1" stamp backup
+  stamp="$(date +%s)"
+  backup="$VM_BASE/backup/connection-limits-$stamp"
+  install -d -m 0700 "$VM_BASE/backup" "$backup"
+  for f in "$VM_XRAY_CONFIG" "$VM_HAPROXY_CONFIG" "$VM_CADDY_ROUTES"; do
+    [[ ! -e "$f" ]] || cp -a "$f" "$backup/$(basename "$f")"
+  done
+  install -d -m 0755 "$(dirname "$VM_XRAY_CONFIG")" "$(dirname "$VM_HAPROXY_CONFIG")" "$(dirname "$VM_CADDY_ROUTES")"
+  install -m 0600 "$dir/xray.json" "$VM_XRAY_CONFIG"
+  install -m 0640 "$dir/haproxy.cfg" "$VM_HAPROXY_CONFIG"
+  install -m 0640 "$dir/routes.caddy" "$VM_CADDY_ROUTES"
+  if ! systemctl restart xray haproxy caddy; then
+    for f in "$VM_XRAY_CONFIG" "$VM_HAPROXY_CONFIG" "$VM_CADDY_ROUTES"; do
+      b="$backup/$(basename "$f")"
+      [[ ! -e "$b" ]] || cp -a "$b" "$f"
+    done
+    systemctl restart xray haproxy caddy || true
+    vm_die "Service apply failed; previous files were restored where backups existed."
+  fi
+}
