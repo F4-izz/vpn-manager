@@ -122,34 +122,6 @@ create_ssh(){
   echo "The password is shown once and is not stored in the JSON database."
 }
 
-add_xray(){
-  local proto="$1" user="$2" secret="$3" tag email
-  email="${proto}:${user}"
-  case "$proto" in vmess) tag=vmess-ws;; vless) tag=vless-ws;; trojan) tag=trojan-ws;; esac
-  case "$proto" in
-    vmess)
-      jq --arg t "$tag" --arg e "$email" --arg s "$secret" \
-        '(.inbounds[] | select(.tag==$t) | .settings.clients) += [{"id":$s,"alterId":0,"email":$e}]' "$XRAY_CONFIG" | xray_apply_stdin
-      ;;
-    vless)
-      jq --arg t "$tag" --arg e "$email" --arg s "$secret" \
-        '(.inbounds[] | select(.tag==$t) | .settings.clients) += [{"id":$s,"email":$e}]' "$XRAY_CONFIG" | xray_apply_stdin
-      ;;
-    trojan)
-      jq --arg t "$tag" --arg e "$email" --arg s "$secret" \
-        '(.inbounds[] | select(.tag==$t) | .settings.clients) += [{"password":$s,"email":$e}]' "$XRAY_CONFIG" | xray_apply_stdin
-      ;;
-  esac
-}
-
-remove_xray(){
-  local proto="$1" user="$2" tag email
-  email="${proto}:${user}"
-  case "$proto" in vmess) tag=vmess-ws;; vless) tag=vless-ws;; trojan) tag=trojan-ws;; *) return 0;; esac
-  jq --arg t "$tag" --arg e "$email" \
-    '(.inbounds[] | select(.tag==$t) | .settings.clients) |= map(select(.email != $e))' "$XRAY_CONFIG" | xray_apply_stdin
-}
-
 create_xray(){
   local proto="$1" user="$2" days="$3" limit="$4" exp secret xport pport path old_db rendered
   valid_name "$user"; valid_days "$days"; vm_validate_limit "$limit"
@@ -369,7 +341,7 @@ menu(){
     case "$choice" in
       1) read -r -p "Username: " u; read -r -p "Days: " d; create_ssh "$u" "$d" ;;
       2|3|4) case "$choice" in 2) p=vmess;; 3) p=vless;; 4) p=trojan;; esac
-        read -r -p "Username: " u; read -r -p "Days: " d; read -r -p "Concurrent connection limit (1-9999): " lim; create_xray "$p" "$u" "$d" "$lim" ;;
+        read -r -p "Username: " u; read -r -p "Days: " d; read -r -p "Concurrent connection limit (1-4096): " lim; create_xray "$p" "$u" "$d" "$lim" ;;
       5) list_accounts ;;
       6) read -r -p "Username: " u; delete_account "$u" ;;
       7) read -r -p "Username: " u; read -r -p "Additional days from now: " d; renew_account "$u" "$d" ;;
