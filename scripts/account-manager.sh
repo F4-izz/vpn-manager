@@ -260,8 +260,8 @@ backup_config(){
   tar -czf "$tmp" -C / "${paths[@]}" 2>/dev/null ||
     { rm -f "$tmp"; die "Backup failed; required files may be missing."; }
   echo "Enter a strong backup passphrase (at least 16 characters). It is not stored."
-  openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -in "$tmp" -out "$dest" ||
-    { rm -f "$tmp" "$dest"; die "Backup encryption failed."; }
+  python3 /usr/local/lib/vpn-manager/backup_crypto.py encrypt "$tmp" "$dest" ||
+    { rm -f "$tmp" "$dest"; die "Authenticated backup encryption failed."; }
   rm -f "$tmp"; chmod 600 "$dest"
   echo "Encrypted backup created: $dest"
 }
