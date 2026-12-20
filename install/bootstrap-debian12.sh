@@ -21,6 +21,15 @@ check_os(){
   [[ "${ID:-}" == debian && "${VERSION_ID:-}" == 12 ]] || die "This installer supports Debian 12 only."
 }
 
+is_pristine_package_haproxy_config(){
+  local expected actual
+  [[ -f /etc/haproxy/haproxy.cfg ]] || return 1
+  expected="$(dpkg-query -W -f='${Conffiles}\\n' haproxy 2>/dev/null | awk '$1 == "/etc/haproxy/haproxy.cfg" {print $2; exit}')"
+  [[ "$expected" =~ ^[[:xdigit:]]{32}$ ]] || return 1
+  actual="$(md5sum /etc/haproxy/haproxy.cfg | awk '{print $1}')"
+  [[ "$actual" == "$expected" ]]
+}
+
 preflight_existing_installation(){
   local existing=()
   [[ -e "$XRAY_CONFIG" ]] && existing+=("$XRAY_CONFIG")
@@ -28,7 +37,13 @@ preflight_existing_installation(){
   [[ -e /etc/caddy/vpn-manager-routes.caddy ]] && existing+=("/etc/caddy/vpn-manager-routes.caddy")
   [[ -e "$BASE/config/accounts.json" ]] && existing+=("$BASE/config/accounts.json")
   [[ -e "$BASE/config/domain" ]] && existing+=("$BASE/config/domain")
-  [[ -e /etc/haproxy/haproxy.cfg ]] && existing+=("/etc/haproxy/haproxy.cfg")
+  if [[ -e /etc/haproxy/haproxy.cfg ]]; then
+    if is_pristine_package_haproxy_config; then
+      log "Found the unchanged Debian HAProxy package default; it may be replaced by the manager configuration."
+    else
+      existing+=("/etc/haproxy/haproxy.cfg")
+    fi
+  fi
   if (( ${#existing[@]} > 0 )); then
     printf 'ERROR: Existing configuration detected; bootstrap will not overwrite it:\n' >&2
     printf '  - %s\n' "${existing[@]}" >&2
@@ -64,10 +79,11 @@ install_packages(){
   apt-get update
   apt-get install -y ca-certificates curl gnupg debian-keyring debian-archive-keyring \
     apt-transport-https jq openssl uuid-runtime cron openssh-server tar haproxy iproute2 python3
-  install -d -m 0755 /etc/apt/keyrings
+  # The official Cloudsmith source definition references /usr/share/keyrings.
+  install -d -m 0755 /usr/share/keyrings
   curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key |
-    gpg --dearmor --yes -o /etc/apt/keyrings/caddy-stable-archive-keyring.gpg
-  chmod 0644 /etc/apt/keyrings/caddy-stable-archive-keyring.gpg
+    gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  chmod 0644 /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
     -o /etc/apt/sources.list.d/caddy-stable.list
   apt-get update
