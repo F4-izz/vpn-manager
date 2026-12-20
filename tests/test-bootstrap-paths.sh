@@ -11,6 +11,11 @@ grep -Fq 'XRAY_INSTALL_COMMIT="9d3ad49a3294d4c1d042f1fb6a16360b4d1befd1"' "$boot
 grep -Fq 'XRAY_CORE_VERSION="v26.11.9"' "$bootstrap"
 grep -Fq 'bash "$installer" install --version "$XRAY_CORE_VERSION"' "$bootstrap"
 grep -Fq 'preflight_existing_installation' "$bootstrap"
+grep -Fq 'persist_domain' "$bootstrap"
+if sed -n '/^validate_domain(){/,/^}/p' "$bootstrap" | grep -Fq 'config/domain'; then
+  echo "FAIL: domain is persisted before DNS/package preflight completes." >&2; exit 1
+fi
+awk '/^main\(\)/,/^}/' "$bootstrap" | grep -Fq '  persist_domain'
 grep -Fq 'existing+=("/etc/haproxy/haproxy.cfg")' "$bootstrap"
 grep -Fq 'curl -fsSL "https://github.com/XTLS/Xray-install/raw/$XRAY_INSTALL_COMMIT/install-release.sh"' "$bootstrap"
 grep -Fq "jq -e 'type == \"object\" and length == 0'" "$bootstrap"
@@ -20,3 +25,6 @@ grep -Fq 'install -o root -g xray -m 0640 "$dir/xray.json" "$VM_XRAY_CONFIG"' "$
 grep -Fq 'chown root:xray "$XRAY_CONFIG" && chmod 0640 "$XRAY_CONFIG"' "$manager"
 
 echo "Bootstrap/helper path consistency checks passed."
+
+# A failed encryption attempt must never delete a pre-existing timestamp-colliding backup.
+grep -Fq 'rm -f "$tmp"; die "Authenticated backup encryption failed; any pre-existing backup was left untouched."' "$manager"
