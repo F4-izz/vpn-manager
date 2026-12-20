@@ -12,6 +12,7 @@ from validate_backup import validate
 
 FILES = {
     "opt/vpn-manager/config/accounts.json": b'{"accounts":[]}',
+    "opt/vpn-manager/config/domain": b"trial.example.test\n",
     "usr/local/etc/xray/config.json": b'{"inbounds":[]}',
     "etc/caddy/Caddyfile": b"example.test {}",
     "etc/caddy/vpn-manager-routes.caddy": b"",
