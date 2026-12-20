@@ -270,27 +270,72 @@ backup_config(){
 }
 
 restore_backup(){
-  local file="$1" tmp listing answer
+  local file="$1" tmp stage root listing answer domain current backup_dir f rel
   [[ -f "$file" ]] || die "Backup file not found."
+  install -d -m 0700 "$BASE/backup"
   tmp="$(mktemp "$BASE/backup/restore.XXXXXX.tar.gz")"
-  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$file" -out "$tmp" ||
-    { rm -f "$tmp"; die "Decryption failed; wrong passphrase or damaged archive."; }
-  listing="$(tar -tzf "$tmp")" || { rm -f "$tmp"; die "Invalid archive."; }
-  if grep -Eq '(^/|(^|/)\.\.(/|$))' <<<"$listing"; then rm -f "$tmp"; die "Unsafe archive paths."; fi
-  grep -qx 'opt/vpn-manager/config/accounts.json' <<<"$listing" || { rm -f "$tmp"; die "Accounts database missing."; }
-  grep -qx 'usr/local/etc/xray/config.json' <<<"$listing" || { rm -f "$tmp"; die "Xray config missing."; }
+  stage="$(mktemp -d "$BASE/backup/restore-stage.XXXXXX")"
+  root="$stage/root"
+  install -d -m 0700 "$root"
+  if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$file" -out "$tmp"; then
+    rm -rf "$tmp" "$stage"; die "Decryption failed; wrong passphrase or damaged archive."
+  fi
+  if ! listing="$(tar -tzf "$tmp")"; then
+    rm -rf "$tmp" "$stage"; die "Invalid archive."
+  fi
+  if grep -Eq '(^/|(^|/)\.\.(/|$))' <<<"$listing"; then
+    rm -rf "$tmp" "$stage"; die "Unsafe archive paths."
+  fi
+  grep -qx 'opt/vpn-manager/config/accounts.json' <<<"$listing" || { rm -rf "$tmp" "$stage"; die "Accounts database missing."; }
+  grep -qx 'usr/local/etc/xray/config.json' <<<"$listing" || { rm -rf "$tmp" "$stage"; die "Xray config missing."; }
+  # Only restore paths produced by this manager's backup routine.
+  while IFS= read -r rel; do
+    case "$rel" in
+      opt/vpn-manager/config/accounts.json|usr/local/etc/xray/config.json|etc/caddy/Caddyfile|etc/caddy/vpn-manager-routes.caddy|etc/haproxy/haproxy.cfg|etc/ssh/sshd_config.d/90-vpn-manager.conf) ;;
+      opt/|opt/vpn-manager/|opt/vpn-manager/config/|usr/|usr/local/|usr/local/etc/|usr/local/etc/xray/|etc/|etc/caddy/|etc/haproxy/|etc/ssh/|etc/ssh/sshd_config.d/) ;;
+      *) rm -rf "$tmp" "$stage"; die "Unexpected path in backup archive: $rel" ;;
+    esac
+  done <<<"$listing"
+  if ! tar --no-same-owner --no-same-permissions -xzf "$tmp" -C "$root"; then
+    rm -rf "$tmp" "$stage"; die "Could not safely extract backup archive."
+  fi
+  rm -f "$tmp"
+  [[ -s "$root/opt/vpn-manager/config/accounts.json" ]] || { rm -rf "$stage"; die "Restored database is empty."; }
+  jq -e '.accounts | type=="array"' "$root/opt/vpn-manager/config/accounts.json" >/dev/null || { rm -rf "$stage"; die "Restored account database is invalid."; }
+  "$BIN" run -test -config "$root/usr/local/etc/xray/config.json" >/dev/null || { rm -rf "$stage"; die "Restored Xray configuration is invalid."; }
+  [[ -s "$root/etc/haproxy/haproxy.cfg" ]] && haproxy -c -f "$root/etc/haproxy/haproxy.cfg" >/dev/null || { rm -rf "$stage"; die "Restored HAProxy configuration is missing or invalid."; }
+  domain="$(cat "$root/opt/vpn-manager/config/domain" 2>/dev/null || true)"
+  [[ -n "$domain" ]] || domain="$DOMAIN"
+  if [[ -f "$root/etc/caddy/Caddyfile" && -f "$root/etc/caddy/vpn-manager-routes.caddy" ]]; then
+    { printf '%s {\n    route {\n' "$domain"; sed 's/^/        /' "$root/etc/caddy/vpn-manager-routes.caddy"; printf '        respond "VPN Manager staging endpoint" 404\n    }\n}\n'; } > "$stage/Caddyfile"
+    caddy validate --config "$stage/Caddyfile" --adapter caddyfile >/dev/null || { rm -rf "$stage"; die "Restored Caddy routes are invalid."; }
+  else
+    rm -rf "$stage"; die "Caddy configuration files are missing from backup."
+  fi
   echo "WARNING: this replaces account database and service configuration."
   read -r -p "Type RESTORE to continue: " answer
-  [[ "$answer" == RESTORE ]] || { rm -f "$tmp"; echo "Cancelled."; return; }
-  tar -xzf "$tmp" -C /
-  rm -f "$tmp"
-  "$BIN" run -test -config "$XRAY_CONFIG" >/dev/null
-  sshd -t
-  systemctl restart xray haproxy caddy
+  [[ "$answer" == RESTORE ]] || { rm -rf "$stage"; echo "Cancelled."; return; }
+  backup_dir="$stage/current"
+  install -d -m 0700 "$backup_dir"
+  local -a targets=(opt/vpn-manager/config/accounts.json usr/local/etc/xray/config.json etc/caddy/Caddyfile etc/caddy/vpn-manager-routes.caddy etc/haproxy/haproxy.cfg etc/ssh/sshd_config.d/90-vpn-manager.conf)
+  for rel in "${targets[@]}"; do
+    if [[ -e "/$rel" ]]; then mkdir -p "$backup_dir/$(dirname "$rel")"; cp -a "/$rel" "$backup_dir/$rel"; fi
+  done
+  if ! cp -a "$root/." /; then
+    cp -a "$backup_dir/." / 2>/dev/null || true
+    rm -rf "$stage"; die "Restore copy failed; previous files were put back where possible."
+  fi
+  if ! "$BIN" run -test -config "$XRAY_CONFIG" >/dev/null || ! haproxy -c -f /etc/haproxy/haproxy.cfg >/dev/null || ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null || ! sshd -t || ! systemctl restart xray haproxy caddy; then
+    cp -a "$backup_dir/." / 2>/dev/null || true
+    systemctl restart xray haproxy caddy || true
+    systemctl reload ssh || true
+    rm -rf "$stage"
+    die "Restore failed; previous configuration was restored where possible."
+  fi
   systemctl reload ssh
+  rm -rf "$stage"
   echo "Restore completed. Linux SSH accounts are not recreated automatically on another VPS."
 }
-
 install_command(){
   install -m 0750 "$0" "$SELF"
   install -d -m 0700 "$BASE/logs"
