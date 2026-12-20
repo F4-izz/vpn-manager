@@ -29,7 +29,7 @@ Pembatasan koneksi bersamaan per akun Xray memiliki implementasi awal melalui HA
 
 ## Backup
 
-Backup dienkripsi dengan OpenSSL PBKDF2. Passphrase harus kuat dan disimpan di password manager terpisah. File backup mengandung credential Xray; perlakukan sebagai rahasia. Restore mengubah konfigurasi layanan, sehingga harus diuji pada staging terlebih dahulu.
+Backup dienkripsi dengan OpenSSL PBKDF2. Passphrase harus kuat dan disimpan di password manager terpisah. File backup mengandung credential Xray; perlakukan sebagai rahasia. Sebelum ekstraksi, restore memvalidasi daftar anggota arsip, menolak symlink/hardlink dan file khusus, membatasi ukuran, serta memeriksa skema dan keunikan data akun. Restore tetap mengubah konfigurasi layanan, sehingga harus diuji pada staging terlebih dahulu.
 
 ## Public GitHub
 
