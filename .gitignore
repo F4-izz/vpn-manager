@@ -1,0 +1,27 @@
+# Secrets, customer data, runtime state
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.enc
+*.db
+*.sqlite
+*.sqlite3
+accounts.json
+config/domain
+generated/
+logs/
+backups/*
+!backups/.gitkeep
+
+# Local/editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
