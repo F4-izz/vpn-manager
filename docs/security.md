@@ -29,7 +29,7 @@ Pembatasan koneksi bersamaan per akun Xray memiliki implementasi awal melalui HA
 
 ## Backup
 
-Backup dienkripsi dengan OpenSSL PBKDF2. Passphrase harus kuat dan disimpan di password manager terpisah. File backup mengandung credential Xray; perlakukan sebagai rahasia. Sebelum ekstraksi, restore memvalidasi daftar anggota arsip, menolak symlink/hardlink dan file khusus, membatasi ukuran, serta memeriksa skema dan keunikan data akun. Restore tetap mengubah konfigurasi layanan, sehingga harus diuji pada staging terlebih dahulu.
+Backup format VMBK2 menggunakan AES-256-CBC dengan PBKDF2 dan HMAC-SHA256 (encrypt-then-MAC). HMAC diverifikasi sebelum dekripsi, sehingga passphrase salah atau perubahan byte pada backup ditolak sebelum ekstraksi. Passphrase harus kuat (minimal 16 karakter) dan disimpan di password manager terpisah. File backup mengandung credential Xray; perlakukan sebagai rahasia. Backup format lama yang hanya menggunakan AES-CBC tanpa autentikasi tidak diterima oleh helper baru; buat backup baru setelah memperbarui sistem dan jangan menghapus salinan lama sampai backup baru diuji. Sebelum ekstraksi, restore memvalidasi daftar anggota arsip, menolak symlink/hardlink dan file khusus, membatasi ukuran, serta memeriksa skema dan keunikan data akun. Restore tetap mengubah konfigurasi layanan, sehingga harus diuji pada staging terlebih dahulu.
 
 ## Public GitHub
 
