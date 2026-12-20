@@ -49,7 +49,7 @@ if vm_validate_limit 4097 >/dev/null 2>&1; then
 fi
 vm_validate_limit 4096
 # Every generated listener must be loopback-only.
-if grep -E '^[[:space:]]*bind ' "$OUT/haproxy.cfg" | grep -Ev '^[[:space:]]*bind 127\\.0\\.0\\.1:' >/dev/null; then
+if grep -E '^[[:space:]]*bind ' "$OUT/haproxy.cfg" | grep -Ev '^[[:space:]]*bind 127\.0\.0\.1:' >/dev/null; then
   echo "FAIL: a non-loopback HAProxy bind was generated." >&2; exit 1
 fi
 echo "PASS: per-account Xray, HAProxy maxconn, Caddy routes, and limit validation."
