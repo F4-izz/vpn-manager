@@ -77,7 +77,7 @@ sudo vpn-manager
 | TCP 10002 | Xray VLESS internal | **Tidak** |
 | TCP 10003 | Xray Trojan internal | **Tidak** |
 
-Xray inbounds hanya listen pada `127.0.0.1`. Jangan membuka port 10001–10003 di firewall atau security group.
+Xray inbounds hanya listen pada `127.0.0.1`. Jangan membuka port 11000–11999, 12000–12999, atau 19999 di firewall maupun security group.
 
 ## Catatan fitur dan batasan
 
