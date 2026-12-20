@@ -135,7 +135,7 @@ vm_apply_rendered_configs(){
   install -d -m 0755 "$(dirname "$VM_XRAY_CONFIG")" "$(dirname "$VM_HAPROXY_CONFIG")" "$(dirname "$VM_CADDY_ROUTES")"
   install -m 0600 "$dir/xray.json" "$VM_XRAY_CONFIG"
   install -m 0640 "$dir/haproxy.cfg" "$VM_HAPROXY_CONFIG"
-  install -m 0640 "$dir/routes.caddy" "$VM_CADDY_ROUTES"
+  install -o root -g caddy -m 0640 "$dir/routes.caddy" "$VM_CADDY_ROUTES"
   if ! systemctl restart xray haproxy caddy; then
     for f in "$VM_XRAY_CONFIG" "$VM_HAPROXY_CONFIG" "$VM_CADDY_ROUTES"; do
       b="$backup/$(basename "$f")"
