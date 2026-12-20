@@ -8,6 +8,7 @@ BASE="/opt/vpn-manager"
 XRAY_CONFIG="/usr/local/etc/xray/config.json"
 CADDYFILE="/etc/caddy/Caddyfile"
 DOMAIN="${VPN_DOMAIN:-}"
+XRAY_INSTALL_COMMIT="9d3ad49a3294d4c1d042f1fb6a16360b4d1befd1"
 
 log(){ printf '[%s] %s\n' "$(date -Is)" "$*"; }
 die(){ echo "ERROR: $*" >&2; exit 1; }
@@ -17,6 +18,20 @@ check_os(){
   [[ -r /etc/os-release ]] || die "Cannot read /etc/os-release."
   . /etc/os-release
   [[ "${ID:-}" == debian && "${VERSION_ID:-}" == 12 ]] || die "This installer supports Debian 12 only."
+}
+
+preflight_existing_installation(){
+  local existing=()
+  [[ -e "$XRAY_CONFIG" ]] && existing+=("$XRAY_CONFIG")
+  [[ -e "$CADDYFILE" ]] && existing+=("$CADDYFILE")
+  [[ -e /etc/caddy/vpn-manager-routes.caddy ]] && existing+=("/etc/caddy/vpn-manager-routes.caddy")
+  [[ -e "$BASE/config/accounts.json" ]] && existing+=("$BASE/config/accounts.json")
+  [[ -e "$BASE/config/domain" ]] && existing+=("$BASE/config/domain")
+  if (( ${#existing[@]} > 0 )); then
+    printf 'ERROR: Existing configuration detected; bootstrap will not overwrite it:\n' >&2
+    printf '  - %s\n' "${existing[@]}" >&2
+    die "Use a clean staging VPS or manually review and back up existing configuration before proceeding."
+  fi
 }
 
 validate_domain(){
@@ -54,8 +69,18 @@ install_packages(){
   apt-get install -y caddy
 
   if ! command -v xray >/dev/null 2>&1 && [[ ! -x /usr/local/bin/xray ]]; then
-    log "Installing Xray using the upstream XTLS installation script."
-    bash -c "$(curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
+    log "Installing Xray using a pinned upstream XTLS installer revision."
+    local installer
+    installer="$(mktemp)"
+    if ! curl -fsSL "https://github.com/XTLS/Xray-install/raw/$XRAY_INSTALL_COMMIT/install-release.sh" -o "$installer"; then
+      rm -f "$installer"
+      die "Could not download the pinned Xray installer."
+    fi
+    if ! bash "$installer" install; then
+      rm -f "$installer"
+      die "Pinned Xray installer failed."
+    fi
+    rm -f "$installer"
   fi
   [[ -x /usr/local/bin/xray ]] || command -v xray >/dev/null || die "Xray binary was not found."
   systemctl enable --now ssh cron
@@ -153,6 +178,7 @@ HAPROXY
 main(){
   need_root
   check_os
+  preflight_existing_installation
   validate_domain
   check_dns
   log "Installing dependencies and services for $DOMAIN."
