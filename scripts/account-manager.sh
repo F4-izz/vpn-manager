@@ -110,11 +110,16 @@ create_ssh(){
   exp="$(expiry_from_days "$days")"
   password="$(openssl rand -hex 12)"
   ssh_setup
-  useradd -M -s /usr/sbin/nologin -G "$SSH_GROUP" "$user"
-  printf '%s:%s\n' "$user" "$password" | chpasswd
-  chage -E "$(date -u -d "$exp" '+%Y-%m-%d')" "$user"
-  jq --arg u "$user" --arg exp "$exp" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    '.accounts += [{protocol:"ssh",username:$u,expires_at:$exp,created_at:$now}]' "$DB" | write_db
+  useradd -M -s /usr/sbin/nologin -G "$SSH_GROUP" "$user" || die "Could not create the operating-system account."
+  if ! {
+    printf '%s:%s\n' "$user" "$password" | chpasswd &&
+    chage -E "$(date -u -d "$exp" '+%Y-%m-%d')" "$user" &&
+    jq --arg u "$user" --arg exp "$exp" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      '.accounts += [{protocol:"ssh",username:$u,expires_at:$exp,created_at:$now}]' "$DB" | write_db
+  }; then
+    userdel "$user" 2>/dev/null || true
+    die "SSH account setup failed; the partially created operating-system account was removed."
+  fi
   echo "SSH account created. Host: $DOMAIN | Port: 22"
   echo "Username: $user"
   echo "Password: $password"
