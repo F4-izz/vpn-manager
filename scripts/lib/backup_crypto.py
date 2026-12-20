@@ -59,9 +59,18 @@ def encrypt_file(source, destination, password):
         tag = hmac.new(_mac_key(password, salt), header + ciphertext, hashlib.sha256).digest()
         target = Path(destination)
         target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("xb") as output:
-            os.chmod(target, 0o600)
-            output.write(header + ciphertext + tag)
+        fd, staged_path = tempfile.mkstemp(prefix=".vmbk2-", dir=target.parent)
+        try:
+            with os.fdopen(fd, "wb") as output:
+                os.fchmod(output.fileno(), 0o600)
+                output.write(header + ciphertext + tag)
+                output.flush()
+                os.fsync(output.fileno())
+            # link() publishes atomically and refuses to overwrite an existing backup.
+            os.link(staged_path, target)
+        finally:
+            if os.path.exists(staged_path):
+                os.unlink(staged_path)
     finally:
         if os.path.exists(encrypted_path):
             os.unlink(encrypted_path)
@@ -85,11 +94,21 @@ def decrypt_file(source, destination, password):
     with tempfile.NamedTemporaryFile(delete=False) as encrypted:
         encrypted.write(ciphertext)
         encrypted_path = encrypted.name
+    target = Path(destination)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, staged_path = tempfile.mkstemp(prefix=".vmbk2-restore-", dir=target.parent)
+    os.close(fd)
     try:
-        _run_openssl("decrypt", encrypted_path, destination, password, salt)
-        os.chmod(destination, 0o600)
+        _run_openssl("decrypt", encrypted_path, staged_path, password, salt)
+        os.chmod(staged_path, 0o600)
+        with open(staged_path, "rb") as output:
+            os.fsync(output.fileno())
+        os.replace(staged_path, target)
     finally:
-        os.unlink(encrypted_path)
+        if os.path.exists(encrypted_path):
+            os.unlink(encrypted_path)
+        if os.path.exists(staged_path):
+            os.unlink(staged_path)
 
 
 def main():
