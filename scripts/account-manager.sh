@@ -19,7 +19,7 @@ log(){ printf '[%s] %s\n' "$(date -Is)" "$*"; }
 die(){ echo "ERROR: $*" >&2; exit 1; }
 need_root(){ [[ $EUID -eq 0 ]] || die "Run with sudo: sudo vpn-manager"; }
 deps(){
-  for c in jq openssl date flock tar haproxy caddy ss sha256sum; do command -v "$c" >/dev/null || die "Missing dependency: $c"; done
+  for c in jq openssl date flock tar haproxy caddy ss sha256sum python3; do command -v "$c" >/dev/null || die "Missing dependency: $c"; done
   [[ -r "$VM_LIMITS_LIB" ]] || die "Connection-limit library is missing. Re-run the updated bootstrap."
   [[ -n "$BIN" && -f "$XRAY_CONFIG" && -f "$DB" && -f "$DOMAIN_FILE" ]] || die "VPN Manager bootstrap is incomplete. Run install/bootstrap-debian12.sh first."
 }
@@ -327,6 +327,24 @@ PY
   rm -f "$tmp"
   [[ -s "$root/opt/vpn-manager/config/accounts.json" ]] || { rm -rf "$stage"; die "Restored database is empty."; }
   jq -e '.accounts | type=="array"' "$root/opt/vpn-manager/config/accounts.json" >/dev/null || { rm -rf "$stage"; die "Restored account database is invalid."; }
+  jq -e '
+    (.accounts | all(.[];
+      (.protocol == "ssh" or .protocol == "vmess" or .protocol == "vless" or .protocol == "trojan") and
+      (.username | type == "string" and test("^[A-Za-z][A-Za-z0-9_-]{2,19}$")) and
+      (.expires_at | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) and
+      (if .protocol == "ssh" then true else
+        (.credential | type == "string" and length >= 32) and
+        (.ws_path | type == "string" and test("^/c/[a-f0-9]{48}$")) and
+        (.xray_port | type == "number" and floor == . and . >= 11000 and . <= 11999) and
+        (.proxy_port | type == "number" and floor == . and . >= 12000 and . <= 12999) and
+        (.connection_limit | type == "number" and floor == . and . >= 1 and . <= 4096)
+      end)
+    )) and
+    ([.accounts[].username] | length == (unique | length)) and
+    ([.accounts[] | select(.protocol != "ssh") | .xray_port] | length == (unique | length)) and
+    ([.accounts[] | select(.protocol != "ssh") | .proxy_port] | length == (unique | length)) and
+    ([.accounts[] | select(.protocol != "ssh") | .ws_path] | length == (unique | length))
+  ' "$root/opt/vpn-manager/config/accounts.json" >/dev/null || { rm -rf "$stage"; die "Restored account database failed schema or uniqueness validation."; }
   "$BIN" run -test -config "$root/usr/local/etc/xray/config.json" >/dev/null || { rm -rf "$stage"; die "Restored Xray configuration is invalid."; }
   [[ -s "$root/etc/haproxy/haproxy.cfg" ]] && haproxy -c -f "$root/etc/haproxy/haproxy.cfg" >/dev/null || { rm -rf "$stage"; die "Restored HAProxy configuration is missing or invalid."; }
   domain="$(cat "$root/opt/vpn-manager/config/domain" 2>/dev/null || true)"
