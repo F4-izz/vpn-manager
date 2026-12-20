@@ -43,7 +43,7 @@ install_packages(){
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
   apt-get install -y ca-certificates curl gnupg debian-keyring debian-archive-keyring \
-    apt-transport-https jq openssl uuid-runtime cron openssh-server tar haproxy iproute2
+    apt-transport-https jq openssl uuid-runtime cron openssh-server tar haproxy iproute2 python3
   install -d -m 0755 /etc/apt/keyrings
   curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key |
     gpg --dearmor --yes -o /etc/apt/keyrings/caddy-stable-archive-keyring.gpg
