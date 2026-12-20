@@ -21,8 +21,11 @@ jobs:
           bash -n scripts/account-manager.sh
           bash -n scripts/lib/connection-limits.sh
           bash -n tests/test-connection-renderer.sh
+          bash -n tests/test-account-validator.sh
           python3 -m py_compile scripts/lib/validate-backup.py tests/test-backup-validator.py
       - name: Run offline connection renderer test
         run: bash tests/test-connection-renderer.sh
       - name: Run backup archive security tests
         run: python3 tests/test-backup-validator.py
+      - name: Run restored account database validation tests
+        run: bash tests/test-account-validator.sh
