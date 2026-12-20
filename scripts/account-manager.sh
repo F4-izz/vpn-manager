@@ -247,7 +247,7 @@ backup_config(){
 }
 
 restore_backup(){
-  local file="$1" tmp stage root listing answer domain current backup_dir f rel
+  local file="$1" tmp stage root answer domain backup_dir f rel absent_file
   [[ -f "$file" ]] || die "Backup file not found."
   install -d -m 0700 "$BASE/backup"
   tmp="$(mktemp "$BASE/backup/restore.XXXXXX.tar.gz")"
@@ -341,17 +341,21 @@ PY
   read -r -p "Type RESTORE to continue: " answer
   [[ "$answer" == RESTORE ]] || { rm -rf "$stage"; echo "Cancelled."; return; }
   backup_dir="$stage/current"
+  absent_file="$stage/current-absent"
+  : > "$absent_file"
   install -d -m 0700 "$backup_dir"
   local -a targets=(opt/vpn-manager/config/accounts.json opt/vpn-manager/config/domain usr/local/etc/xray/config.json etc/caddy/Caddyfile etc/caddy/vpn-manager-routes.caddy etc/haproxy/haproxy.cfg etc/ssh/sshd_config.d/90-vpn-manager.conf)
   for rel in "${targets[@]}"; do
-    if [[ -e "/$rel" ]]; then mkdir -p "$backup_dir/$(dirname "$rel")"; cp -a "/$rel" "$backup_dir/$rel"; fi
+    if [[ -e "/$rel" ]]; then mkdir -p "$backup_dir/$(dirname "$rel")"; cp -a "/$rel" "$backup_dir/$rel"; else printf "%s\\n" "$rel" >> "$absent_file"; fi
   done
   if ! cp -a "$root/." /; then
     cp -a "$backup_dir/." / 2>/dev/null || true
+    while IFS= read -r rel; do [[ -n "$rel" ]] && rm -f "/$rel"; done < "$absent_file"
     rm -rf "$stage"; die "Restore copy failed; previous files were put back where possible."
   fi
   if ! "$BIN" run -test -config "$XRAY_CONFIG" >/dev/null || ! haproxy -c -f /etc/haproxy/haproxy.cfg >/dev/null || ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null || ! sshd -t || ! systemctl restart xray haproxy caddy; then
     cp -a "$backup_dir/." / 2>/dev/null || true
+    while IFS= read -r rel; do [[ -n "$rel" ]] && rm -f "/$rel"; done < "$absent_file"
     systemctl restart xray haproxy caddy || true
     systemctl reload ssh || true
     rm -rf "$stage"
