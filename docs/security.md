@@ -18,14 +18,14 @@ Jangan mengubah aturan SSH tanpa memastikan sesi administrator tetap dapat masuk
 ## Xray
 
 - Xray hanya bind ke loopback (`127.0.0.1`).
-- Caddy menerima HTTPS pada port publik 443 dan meneruskan WebSocket ke Xray.
+- Caddy menerima HTTPS pada port publik 443 dan meneruskan WebSocket ke listener HAProxy khusus akun; HAProxy meneruskan stream ke inbound Xray loopback.
 - Port Xray internal tidak boleh diekspos.
 - Kredensial klien disimpan di database root-only dan konfigurasi Xray root-only.
 - Link konfigurasi adalah rahasia; jangan tempelkan ke tiket publik, chat grup, atau repository.
 
 ## Fitur yang belum tersedia
 
-Tidak ada implementasi pembatasan concurrent connection per akun Xray pada versi ini. Statistik trafik atau jumlah byte tidak sama dengan jumlah koneksi aktif. Pembatasan SSH concurrent-session per pengguna juga belum dibangun sebagai fitur kuota yang tervalidasi.
+Pembatasan koneksi bersamaan per akun Xray memiliki implementasi awal melalui HAProxy TCP `maxconn` per akun. Implementasi ini belum diuji integrasi pada VPS staging, sehingga belum boleh dianggap siap produksi. Batas ini menghitung koneksi TCP/WebSocket aktif, bukan jumlah perangkat fisik. Pembatasan SSH concurrent-session per pengguna belum dibangun sebagai fitur kuota yang tervalidasi.
 
 ## Backup
 
