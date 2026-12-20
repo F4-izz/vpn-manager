@@ -291,7 +291,7 @@ restore_backup(){
   # Only restore paths produced by this manager's backup routine.
   while IFS= read -r rel; do
     case "$rel" in
-      opt/vpn-manager/config/accounts.json|usr/local/etc/xray/config.json|etc/caddy/Caddyfile|etc/caddy/vpn-manager-routes.caddy|etc/haproxy/haproxy.cfg|etc/ssh/sshd_config.d/90-vpn-manager.conf) ;;
+      opt/vpn-manager/config/accounts.json|opt/vpn-manager/config/domain|usr/local/etc/xray/config.json|etc/caddy/Caddyfile|etc/caddy/vpn-manager-routes.caddy|etc/haproxy/haproxy.cfg|etc/ssh/sshd_config.d/90-vpn-manager.conf) ;;
       opt/|opt/vpn-manager/|opt/vpn-manager/config/|usr/|usr/local/|usr/local/etc/|usr/local/etc/xray/|etc/|etc/caddy/|etc/haproxy/|etc/ssh/|etc/ssh/sshd_config.d/) ;;
       *) rm -rf "$tmp" "$stage"; die "Unexpected path in backup archive: $rel" ;;
     esac
@@ -317,7 +317,7 @@ restore_backup(){
   [[ "$answer" == RESTORE ]] || { rm -rf "$stage"; echo "Cancelled."; return; }
   backup_dir="$stage/current"
   install -d -m 0700 "$backup_dir"
-  local -a targets=(opt/vpn-manager/config/accounts.json usr/local/etc/xray/config.json etc/caddy/Caddyfile etc/caddy/vpn-manager-routes.caddy etc/haproxy/haproxy.cfg etc/ssh/sshd_config.d/90-vpn-manager.conf)
+  local -a targets=(opt/vpn-manager/config/accounts.json opt/vpn-manager/config/domain usr/local/etc/xray/config.json etc/caddy/Caddyfile etc/caddy/vpn-manager-routes.caddy etc/haproxy/haproxy.cfg etc/ssh/sshd_config.d/90-vpn-manager.conf)
   for rel in "${targets[@]}"; do
     if [[ -e "/$rel" ]]; then mkdir -p "$backup_dir/$(dirname "$rel")"; cp -a "/$rel" "$backup_dir/$rel"; fi
   done
