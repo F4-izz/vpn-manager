@@ -28,7 +28,7 @@ REQUIRED_FILES = {
     "etc/haproxy/haproxy.cfg",
 }
 DOMAIN_PATH = "opt/vpn-manager/config/domain"
-DOMAIN_RE = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$")
+DOMAIN_RE = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 MAX_ENTRIES = 64
 MAX_MEMBER_SIZE = 16 * 1024 * 1024
 MAX_TOTAL_SIZE = 64 * 1024 * 1024
