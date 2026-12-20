@@ -14,12 +14,9 @@ VM_PROXY_PORT_MIN="${VM_PROXY_PORT_MIN:-12000}"
 VM_PROXY_PORT_MAX="${VM_PROXY_PORT_MAX:-12999}"
 
 vm_die(){ printf 'ERROR: %s\n' "$*" >&2; return 1; }
-vm_account_id(){
-  printf '%s' "$1:$2" | sha256sum | cut -c1-12
-}
-vm_validate_limit(){
-  [[ "$1" =~ ^[1-9][0-9]{0,3}$ ]] || vm_die "Connection limit must be an integer from 1 to 9999."
-}
+vm_account_id(){ printf '%s' "$1:$2" | sha256sum | cut -c1-12; }
+vm_validate_limit(){ [[ "$1" =~ ^[1-9][0-9]{0,3}$ ]] || vm_die "Connection limit must be an integer from 1 to 9999."; }
+
 vm_allocate_port(){
   local db="$1" field="$2" min="$3" max="$4" port used
   for ((port=min; port<=max; port++)); do
@@ -28,33 +25,35 @@ vm_allocate_port(){
   done
   vm_die "No free port in range $min-$max."
 }
-vm_new_path(){
-  printf '/c/%s\n' "$(openssl rand -hex 24)"
-}
+
+vm_new_path(){ printf '/c/%s\n' "$(openssl rand -hex 24)"; }
+
 vm_xray_inbound_json(){
-  local record="$1" proto user secret port path email
+  local record="$1" proto user secret port path email tag
   proto="$(jq -r '.protocol' <<<"$record")"
   user="$(jq -r '.username' <<<"$record")"
   secret="$(jq -r '.credential' <<<"$record")"
   port="$(jq -r '.xray_port' <<<"$record")"
   path="$(jq -r '.ws_path' <<<"$record")"
   email="$proto:$user"
+  tag="$(vm_account_id "$proto" "$user")"
   case "$proto" in
     vmess)
-      jq -n --arg email "$email" --arg secret "$secret" --arg path "$path" --argjson port "$port" \
-        '{listen:"127.0.0.1",port:$port,protocol:"vmess",settings:{clients:[{id:$secret,alterId:0,email:$email}]},streamSettings:{network:"ws",security:"none",wsSettings:{path:$path}},tag:("vm-"+($email|@base64|gsub("[^A-Za-z0-9]";"")))}'
+      jq -n --arg email "$email" --arg secret "$secret" --arg path "$path" --arg tag "vm-$tag" --argjson port "$port" \
+        '{listen:"127.0.0.1",port:$port,protocol:"vmess",settings:{clients:[{id:$secret,alterId:0,email:$email}]},streamSettings:{network:"ws",security:"none",wsSettings:{path:$path}},tag:$tag}'
       ;;
     vless)
-      jq -n --arg email "$email" --arg secret "$secret" --arg path "$path" --argjson port "$port" \
-        '{listen:"127.0.0.1",port:$port,protocol:"vless",settings:{clients:[{id:$secret,email:$email}],decryption:"none"},streamSettings:{network:"ws",security:"none",wsSettings:{path:$path}},tag:("vl-"+($email|@base64|gsub("[^A-Za-z0-9]";"")))}'
+      jq -n --arg email "$email" --arg secret "$secret" --arg path "$path" --arg tag "vl-$tag" --argjson port "$port" \
+        '{listen:"127.0.0.1",port:$port,protocol:"vless",settings:{clients:[{id:$secret,email:$email}],decryption:"none"},streamSettings:{network:"ws",security:"none",wsSettings:{path:$path}},tag:$tag}'
       ;;
     trojan)
-      jq -n --arg email "$email" --arg secret "$secret" --arg path "$path" --argjson port "$port" \
-        '{listen:"127.0.0.1",port:$port,protocol:"trojan",settings:{clients:[{password:$secret,email:$email}]},streamSettings:{network:"ws",security:"none",wsSettings:{path:$path}},tag:("tr-"+($email|@base64|gsub("[^A-Za-z0-9]";"")))}'
+      jq -n --arg email "$email" --arg secret "$secret" --arg path "$path" --arg tag "tr-$tag" --argjson port "$port" \
+        '{listen:"127.0.0.1",port:$port,protocol:"trojan",settings:{clients:[{password:$secret,email:$email}]},streamSettings:{network:"ws",security:"none",wsSettings:{path:$path}},tag:$tag}'
       ;;
     *) vm_die "Unsupported Xray protocol: $proto" ;;
   esac
 }
+
 vm_render_configs(){
   [[ -s "$VM_DB" ]] || vm_die "Account database missing or empty."
   jq -e '.accounts | type == "array"' "$VM_DB" >/dev/null || vm_die "Invalid account database."
@@ -115,23 +114,23 @@ EOF
   chmod 600 "$xray_tmp" "$haproxy_tmp" "$caddy_tmp"
   printf '%s\n' "$tmp"
 }
+
 vm_validate_configs(){
-  local dir="$1"
-  xray run -test -config "$dir/xray.json" >/dev/null
-  haproxy -c -f "$dir/haproxy.cfg" >/dev/null
-  # Validate the route snippet as a standalone Caddy site fragment using a temporary full config.
-  local domain
+  local dir="$1" domain
+  xray run -test -config "$dir/xray.json" >/dev/null || return 1
+  haproxy -c -f "$dir/haproxy.cfg" >/dev/null || return 1
   domain="$(cat "$VM_BASE/config/domain")"
-  { printf '%s {\n'; cat "$dir/routes.caddy"; printf '}\n'; } > "$dir/Caddyfile"
+  { printf '%s {\n' "$domain"; cat "$dir/routes.caddy"; printf '}\n'; } > "$dir/Caddyfile"
   caddy validate --config "$dir/Caddyfile" --adapter caddyfile >/dev/null
 }
+
 vm_apply_rendered_configs(){
-  local dir="$1" stamp backup
+  local dir="$1" stamp backup f b
   stamp="$(date +%s)"
   backup="$VM_BASE/backup/connection-limits-$stamp"
   install -d -m 0700 "$VM_BASE/backup" "$backup"
   for f in "$VM_XRAY_CONFIG" "$VM_HAPROXY_CONFIG" "$VM_CADDY_ROUTES"; do
-    [[ ! -e "$f" ]] || cp -a "$f" "$backup/$(basename "$f")"
+    if [[ -e "$f" ]]; then cp -a "$f" "$backup/$(basename "$f")"; else : > "$backup/$(basename "$f").absent"; fi
   done
   install -d -m 0755 "$(dirname "$VM_XRAY_CONFIG")" "$(dirname "$VM_HAPROXY_CONFIG")" "$(dirname "$VM_CADDY_ROUTES")"
   install -m 0600 "$dir/xray.json" "$VM_XRAY_CONFIG"
@@ -140,7 +139,7 @@ vm_apply_rendered_configs(){
   if ! systemctl restart xray haproxy caddy; then
     for f in "$VM_XRAY_CONFIG" "$VM_HAPROXY_CONFIG" "$VM_CADDY_ROUTES"; do
       b="$backup/$(basename "$f")"
-      [[ ! -e "$b" ]] || cp -a "$b" "$f"
+      if [[ -f "$b" ]]; then cp -a "$b" "$f"; elif [[ -f "$b.absent" ]]; then rm -f "$f"; fi
     done
     systemctl restart xray haproxy caddy || true
     vm_die "Service apply failed; previous files were restored where backups existed."
