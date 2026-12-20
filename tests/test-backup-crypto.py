@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "lib"))
-from backup_crypto import encrypt_file, decrypt_file
+from backup_crypto import encrypt_file, decrypt_file, MAX_ENCRYPTED
 
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
@@ -37,4 +37,14 @@ with tempfile.TemporaryDirectory() as directory:
     else:
         raise SystemExit("FAIL: modified backup was accepted")
 
-print("PASS: authenticated encryption round-trip; wrong passphrase and tampering rejected.")
+    oversized = root / "oversized.enc"
+    with oversized.open("wb") as handle:
+        handle.truncate(MAX_ENCRYPTED + 1)
+    try:
+        decrypt_file(oversized, root / "oversized.tar.gz", "correct horse battery staple")
+    except ValueError:
+        pass
+    else:
+        raise SystemExit("FAIL: oversized encrypted backup was accepted")
+
+print("PASS: authenticated encryption round-trip; wrong passphrase, tampering and oversized files rejected.")
