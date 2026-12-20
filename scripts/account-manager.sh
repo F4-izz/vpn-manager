@@ -69,10 +69,12 @@ xray_apply_stdin(){
 }
 
 ssh_setup(){
+  local tmp created=0
   getent group "$SSH_GROUP" >/dev/null || groupadd --system "$SSH_GROUP"
   install -d -m 0755 /etc/ssh/sshd_config.d
   if [[ ! -f "$SSH_DROPIN" ]]; then
-    cat > "$SSH_DROPIN" <<'EOF'
+    tmp="$(mktemp /etc/ssh/sshd_config.d/.vpn-manager.XXXXXX)"
+    cat > "$tmp" <<'EOF'
 # VPN Manager forwarding-only SSH accounts.
 # MaxSessions 0 disables shell/subsystem sessions while allowing TCP forwarding.
 Match Group vpnusers
@@ -86,10 +88,15 @@ Match Group vpnusers
     PermitTunnel no
     MaxSessions 0
 EOF
-    chmod 600 "$SSH_DROPIN"
+    chmod 600 "$tmp"
+    if ! mv "$tmp" "$SSH_DROPIN"; then rm -f "$tmp"; die "Could not install SSH drop-in."; fi
+    created=1
   fi
-  sshd -t || die "Invalid sshd configuration. Review $SSH_DROPIN."
-  systemctl reload ssh
+  if ! sshd -t; then
+    if (( created == 1 )); then rm -f "$SSH_DROPIN"; fi
+    die "Invalid sshd configuration. Newly created VPN Manager drop-in was removed; review existing SSH configuration."
+  fi
+  systemctl reload ssh || die "SSH configuration validated, but sshd reload failed."
 }
 
 make_link(){
