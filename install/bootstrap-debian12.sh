@@ -90,8 +90,10 @@ write_caddy(){
   cat > "$CADDYFILE" <<EOF
 $DOMAIN {
     encode zstd gzip
-    import /etc/caddy/vpn-manager-routes.caddy
-    respond "VPN Manager staging endpoint" 404
+    route {
+        import /etc/caddy/vpn-manager-routes.caddy
+        respond "VPN Manager staging endpoint" 404
+    }
     header {
         Strict-Transport-Security "max-age=31536000"
         X-Content-Type-Options "nosniff"
