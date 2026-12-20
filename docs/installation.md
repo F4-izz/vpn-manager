@@ -35,7 +35,7 @@ Tinjau script terlebih dahulu, lalu jalankan dari root:
 sudo VPN_DOMAIN=vpn.example.com bash install/bootstrap-debian12.sh
 ```
 
-Script menggunakan repository paket resmi Caddy dan installer upstream Xray. Untuk supply-chain security yang lebih ketat, pin versi Xray dan verifikasi checksum/signature sesuai dokumentasi rilis upstream sebelum produksi.
+Script memasang Caddy, HAProxy, serta Xray. Xray dan HAProxy hanya menerima koneksi pada loopback; Caddy merutekan jalur WebSocket akun ke listener HAProxy terkait. Script menggunakan repository paket resmi Caddy dan installer upstream Xray. Untuk supply-chain security yang lebih ketat, pin versi Xray dan verifikasi checksum/signature sesuai dokumentasi rilis upstream sebelum produksi.
 
 ## 4. Pasang menu akun
 
